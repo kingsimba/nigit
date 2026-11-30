@@ -2,6 +2,7 @@
 
 ## 1.9.0
 
+- 2026-11-30 nigit: Add full-file diff and worktree editing to the browser viewer
 - 2026-11-30 nigit: Add a read-only browser diff viewer for nigit workspaces and standalone Git repositories
   with file list updates on page refresh
 

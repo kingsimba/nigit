@@ -19,19 +19,70 @@ nav button[aria-current=true]{background:#edf3f1;box-shadow:inset 2px 0 #9ebfb5}
 .badge{margin-left:auto;color:var(--muted);white-space:pre;font:12px monospace}.filename{min-width:0}
 .badge .added,nav button:has(.badge .added) .filename{color:#216c42}
 .badge .deleted,nav button:has(.badge .deleted) .filename{color:#a52d37}
-article{min-width:0;display:flex;flex-direction:column;overflow:hidden}.toolbar{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-h1{font-size:14px;margin:0;overflow-wrap:anywhere;min-width:0}#modes button{padding:4px 8px}#patch{overflow:auto;min-height:0;flex:1}
+article{min-width:0;display:flex;flex-direction:column;overflow:hidden}.toolbar{padding:8px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+h1{font-size:14px;font-weight:600;margin:0;overflow-wrap:anywhere;min-width:0}
+#modes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.view-label{display:inline-flex;align-items:center;height:26px;font-size:12px;font-weight:600;color:var(--muted);background:#f1f4f6;border:1px solid var(--line);border-radius:999px;padding:0 10px}
+.segmented{display:inline-flex;align-items:center;height:28px;background:#eef2f4;border:1px solid var(--line);border-radius:6px;padding:2px;gap:2px}
+.segmented button{display:inline-flex;align-items:center;height:22px;padding:0 10px;font-size:13px;font-weight:500;color:var(--muted);border:0;border-radius:4px}
+.segmented button:hover{color:var(--ink);background:rgba(255,255,255,.55)}
+.segmented button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:600;border-color:transparent;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.mode-sep{width:1px;height:18px;background:var(--line)}
+#modes>button{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 11px;font-size:13px;font-weight:500;border:1px solid #cfd6da;border-radius:6px;background:#fff;color:var(--ink)}
+#modes>button[hidden]{display:none}
+#modes>button:not(:disabled):hover{background:#f4f7f8;border-color:#b8c2c8}
+#modes>button.toggle{color:var(--muted);border-color:var(--line)}
+#modes>button.toggle[aria-pressed=true]{background:#e6f3ef;color:var(--accent);border-color:#9ecfc2;font-weight:600}
+#modes>button.toggle[aria-pressed=true]:not(:disabled):hover{background:#daede7;border-color:#88c2b3}
+#modes>button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+#modes>button.primary:not(:disabled):hover{background:#125449;border-color:#125449}
+#modes [role=status]{font-size:12px;color:#a52d37}
+#patch{overflow:auto;min-height:0;flex:1}
 .message{padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}.d2h-wrapper,.d2h-file-wrapper{margin:0;border:0}.d2h-file-header{display:none}.d2h-code-side-line{font-size:13px}
 .d2h-file-side-diff{position:relative}
+.editor-layout{height:100%;min-height:120px}
+.d2h-light-color-scheme{--d2h-ins-bg-color:#eaf7ee;--d2h-ins-border-color:#cdebd6;--d2h-ins-highlight-bg-color:#bfe6cb;--d2h-ins-label-bg-color:#dcf2e3}
+.d2h-ins:not(.d2h-change) .d2h-code-line-ctn{display:inline;background-color:var(--d2h-ins-highlight-bg-color)}
+#modes button:disabled{opacity:.5;cursor:default}
 @media(max-width:650px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(90px,28%) minmax(0,1fr)}nav{border-right:0;border-bottom:1px solid var(--line)}.d2h-file-side-diff{min-width:50%}}
 </style></head><body>
 <header><strong>nigit diff</strong><span id="count"></span></header>
 <main><nav id="files" aria-label="Changed files"></nav><article><div class="toolbar"><h1 id="selected">Workspace changes</h1><div id="modes" aria-label="Diff view"></div></div><div id="patch" aria-live="polite"></div></article></main>
-<script nonce="${nonce}">
+<script src="vs/loader.js"></script><script nonce="${nonce}">
 const files = document.getElementById('files');
 const modes = document.getElementById('modes');
 const patch = document.getElementById('patch');
 let activeButton, requestVersion = 0;
+let editor, originalText, saving = false;
+let diffEditor, models = [], monacoReady;
+const dirty = () => editor && editor.getValue() !== originalText;
+function loadMonaco() {
+    if (!monacoReady) monacoReady = new Promise((resolve, reject) => {
+        window.MonacoEnvironment = { getWorkerUrl: () => new URL('vs/base/worker/workerMain.js', location.href).href };
+        require.config({ paths: { vs: new URL('vs', location.href).href } });
+        require(['vs/editor/editor.main'], () => {
+            monaco.editor.defineTheme('nigit', { base: 'vs', inherit: true, rules: [], colors: {
+                'diffEditor.insertedLineBackground': '#eaf7ee', 'diffEditor.removedLineBackground': '#fee8e9',
+                'diffEditor.insertedTextBackground': '#bfe6cb', 'diffEditor.removedTextBackground': '#ffb6ba',
+            }});
+            resolve(monaco);
+        }, reject);
+    });
+    return monacoReady;
+}
+
+function disposeDiffEditor() {
+    if (diffEditor) diffEditor.dispose();
+    diffEditor = undefined;
+    for (const model of models) model.dispose();
+    models = [];
+    editor = undefined;
+}
+window.addEventListener('beforeunload', event => {
+    if (!dirty()) return;
+    event.preventDefault();
+    event.returnValue = '';
+});
 const paneResizeObserver = new ResizeObserver(() => updateScrollRanges());
 
 function updateScrollRanges() {
@@ -78,6 +129,8 @@ function message(parent, text) {
 }
 
 async function select(file, button, revision) {
+    if (saving || (dirty() && !confirm('Discard unsaved changes?'))) return;
+    editor = undefined;
     if (activeButton) activeButton.removeAttribute('aria-current');
     activeButton = button;
     button.setAttribute('aria-current', 'true');
@@ -86,35 +139,138 @@ async function select(file, button, revision) {
     const views = [];
     if (file.status !== '??' && file.status[0] !== ' ') views.push(['staged', 'Staged']);
     if (file.status[1] !== ' ') views.push(['working', file.status === '??' ? 'Untracked' : 'Working tree']);
-    for (const [view, label] of views) {
-        const tab = document.createElement('button');
-        tab.textContent = label;
-        tab.onclick = async () => {
+    let currentView, full = false;
+    let renderedSource;
+    const tabs = new Map();
+    const fullButton = document.createElement('button');
+    fullButton.className = 'toggle';
+    fullButton.textContent = 'Full diff';
+    const editButton = document.createElement('button');
+    editButton.textContent = 'Edit';
+    const editUrl = 'edit/' + revision + '/' + file.id;
+    const render = async (view, editing = false) => {
+            if (saving || (dirty() && !confirm('Discard unsaved changes?'))) return;
+            const reusable = diffEditor && activeButton === button && view === currentView && full && renderedSource;
+            if (!reusable) disposeDiffEditor();
+            currentView = view;
+            if (editing) full = true;
             const version = ++requestVersion;
-            for (const mode of modes.children) mode.setAttribute('aria-pressed', String(mode === tab));
+            for (const [key, mode] of tabs) mode.setAttribute('aria-pressed', String(key === view));
+            fullButton.setAttribute('aria-pressed', String(full));
+            fullButton.disabled = editing;
+            editButton.hidden = editing || view !== 'working' || file.status[1] === 'D';
+            modes.querySelectorAll('.edit-action').forEach(action => action.remove());
             paneResizeObserver.disconnect();
-            patch.replaceChildren();
-            message(patch, 'Loading…');
-            try {
-                const response = await fetch('patch/' + revision + '/' + file.id + '/' + view);
-                if (!response.ok) throw new Error(await response.text());
-                const result = await response.json();
-                if (version !== requestVersion) return;
+            if (!reusable) {
                 patch.replaceChildren();
-                if (result.markup) {
+                message(patch, 'Loading…');
+            }
+            try {
+                let source;
+                if (reusable) source = renderedSource;
+                else if (full && view === 'working' && file.status[1] !== 'D') {
+                    const sourceResponse = await fetch(editUrl);
+                    if (sourceResponse.ok) source = await sourceResponse.json();
+                    else if (editing) throw new Error(await sourceResponse.text());
+                }
+                const engine = source && await loadMonaco();
+                const response = source ? undefined : await fetch('patch/' + revision + '/' + file.id + '/' + view + (full ? '/full' : ''));
+                if (response && !response.ok) throw new Error(await response.text());
+                const result = response && await response.json();
+                if (version !== requestVersion) return;
+                if (source && !reusable) {
+                    const layout = document.createElement('div');
+                    layout.className = 'editor-layout';
+                    patch.replaceChildren(layout);
+                    diffEditor = engine.editor.createDiffEditor(layout, {
+                        theme: 'nigit', automaticLayout: true, renderSideBySide: true,
+                        useInlineViewWhenSpaceIsLimited: false, enableSplitViewResizing: false,
+                        renderOverviewRuler: false, minimap: { enabled: false }, renderIndicators: true,
+                        renderLineHighlight: 'none', fontSize: 13, scrollBeyondLastLine: false,
+                        ignoreTrimWhitespace: false, originalEditable: false, readOnly: true,
+                    });
+                    models = [engine.editor.createModel(source.baseline), engine.editor.createModel(source.text)];
+                    diffEditor.setModel({ original: models[0], modified: models[1] });
+                    renderedSource = source;
+                }
+                if (source) {
+                    editor = diffEditor.getModifiedEditor();
+                    if (!editing && editor.getValue() !== source.text) editor.setValue(source.text);
+                    originalText = editor.getValue();
+                    diffEditor.updateOptions({ readOnly: !editing });
+                }
+                if (editing) {
+                    const save = document.createElement('button');
+                    const cancel = document.createElement('button');
+                    const status = document.createElement('span');
+                    status.setAttribute('role', 'status');
+                    for (const action of [save, cancel, status]) action.className = 'edit-action';
+                    save.classList.add('primary');
+                    save.textContent = 'Save';
+                    cancel.textContent = 'Cancel';
+                    cancel.onclick = () => render(view);
+                    save.onclick = async () => {
+                        if (!dirty() || saving) return;
+                        saving = save.disabled = cancel.disabled = true;
+                        diffEditor.updateOptions({ readOnly: true });
+                        status.textContent = '';
+                        try {
+                            const saved = await fetch(editUrl, {
+                                method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({text: editor.getValue(), version: source.version}),
+                            });
+                            if (!saved.ok) throw new Error(await saved.text());
+                            originalText = editor.getValue();
+                            location.reload();
+                        } catch (error) {
+                            status.textContent = error.message;
+                        } finally {
+                            saving = save.disabled = cancel.disabled = false;
+                            diffEditor.updateOptions({ readOnly: false });
+                        }
+                    };
+                    modes.append(save, cancel, status);
+                    editor.focus();
+                } else if (!source && result.markup) {
                     patch.innerHTML = result.markup;
                     syncHorizontalScroll();
-                } else message(patch, result.message);
+                } else if (!source) {
+                    patch.replaceChildren();
+                    message(patch, result.message);
+                }
                 patch.scrollTop = 0;
             } catch (error) {
                 if (version !== requestVersion) return;
+                fullButton.disabled = false;
+                editButton.hidden = view !== 'working' || file.status[1] === 'D';
                 patch.replaceChildren();
                 message(patch, error.message);
             }
-        };
-        modes.append(tab);
+    };
+    if (views.length === 1) {
+        const label = document.createElement('span');
+        label.className = 'view-label';
+        label.textContent = views[0][1];
+        modes.append(label);
+    } else if (views.length > 1) {
+        const switcher = document.createElement('div');
+        switcher.className = 'segmented';
+        for (const [view, label] of views) {
+            const tab = document.createElement('button');
+            tab.textContent = label;
+            tab.onclick = () => render(view);
+            tabs.set(view, tab);
+            switcher.append(tab);
+        }
+        modes.append(switcher);
     }
-    modes.firstElementChild.click();
+    const separator = document.createElement('span');
+    separator.className = 'mode-sep';
+    separator.setAttribute('aria-hidden', 'true');
+    fullButton.onclick = () => { full = !full; render(currentView); };
+    editButton.onclick = () => render('working', true);
+    modes.append(separator, fullButton, editButton);
+    render(views[0][0]);
 }
 
 async function load() {

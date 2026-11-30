@@ -17,7 +17,8 @@
 		"axios": "^0.33.0",
 		"colors": "^1.4.0",
 		"commander": "^5.1.0",
-		"diff2html": "^3.4.66"
+		"diff2html": "^3.4.66",
+		"monaco-editor": "0.52.2"
 	},
 	"devDependencies": {
 		"@types/adm-zip": "^0.4.33",

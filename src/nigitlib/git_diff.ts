@@ -1,5 +1,7 @@
 import { execFileSync, spawnSync } from 'child_process';
-import { basename } from 'path';
+import { basename, relative, resolve, sep } from 'path';
+import { closeSync, constants, fstatSync, ftruncateSync, openSync, readSync, realpathSync, writeSync } from 'fs';
+import { createHash } from 'crypto';
 import { GitForAll, WorkspaceNotFoundError } from './git_forall';
 
 export interface DiffFile {
@@ -48,9 +50,60 @@ export class GitDiff {
         }
     }
 
-    patch(id: number, staged: boolean): string {
+    edit(id: number, update?: { text: string; version: string }): { text: string; version: string } {
+        const file = this.files[id];
+        if (file.status[1] === 'D') throw new Error('Deleted files cannot be edited');
+        const root = realpathSync(this.directories[id]);
+        const path = resolve(root, file.path);
+        const local = relative(root, path);
+        if (!local || local === '..' || local.startsWith('..' + sep) || realpathSync(path) !== path) {
+            throw new Error('Only regular worktree files can be edited');
+        }
+        const limit = 512 * 1024;
+        const fd = openSync(path, (update ? constants.O_RDWR : constants.O_RDONLY) | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try {
+            const stat = fstatSync(fd);
+            if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit) throw new Error('File is not an editable text file');
+            const buffer = Buffer.alloc(limit + 1);
+            let size = 0;
+            while (size < buffer.length) {
+                const count = readSync(fd, buffer, size, buffer.length - size, size);
+                if (!count) break;
+                size += count;
+            }
+            const bytes = buffer.subarray(0, size);
+            const text = bytes.toString('utf8');
+            if (size > limit || text.includes('\0') || !Buffer.from(text).equals(bytes) || /\r(?!\n)/.test(text) || (/\r\n/.test(text) && /(^|[^\r])\n/.test(text))) {
+                throw new Error('File is not supported UTF-8 text');
+            }
+            const version = createHash('sha256').update(bytes).digest('hex');
+            if (update) {
+                if (version !== update.version) throw new Error('File changed on disk. Reopen it before saving.');
+                const output = Buffer.from(/\r\n/.test(text) ? update.text.replace(/\r?\n/g, '\r\n') : update.text);
+                if (output.length > limit || output.includes(0)) throw new Error('Invalid or oversized text');
+                let written = 0;
+                while (written < output.length) written += writeSync(fd, output, written, output.length - written, written);
+                ftruncateSync(fd, output.length);
+            }
+            return { text, version };
+        } finally {
+            closeSync(fd);
+        }
+    }
+
+    workingBaseline(id: number): string {
+        const file = this.files[id];
+        if (file.status === '??') return '';
+        const baselinePath = /[RC]/.test(file.status[1]) ? file.previousPath : file.path;
+        return execFileSync('git', ['show', `:${baselinePath}`], {
+            cwd: this.directories[id], encoding: 'utf8', maxBuffer: 2 * 1024 * 1024,
+        });
+    }
+
+    patch(id: number, staged: boolean, full = false): string {
         const file = this.files[id];
         const args = ['--no-optional-locks', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-textconv', '--no-color'];
+        if (full) args.push('--unified=2147483647');
         if (file.status === '??') {
             args.push('--no-index', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', file.path);
         } else {

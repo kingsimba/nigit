@@ -52,7 +52,7 @@ program
 
 program
     .command('diff')
-    .description('Open a read-only workspace diff in the browser')
+    .description('View and edit workspace changes in the browser')
     .option('--no-open', 'Print the URL without opening a browser')
     .action((options: { open: boolean }) => {
         diffServer.start(GitDiff.projects('.'), options.open);
