@@ -6,6 +6,7 @@ import { AddressInfo } from 'net';
 import { dirname, join } from 'path';
 import { GitDiff } from './git_diff';
 import { diffPage } from './diff_page';
+import { MessageType, println } from './cmd_utils';
 
 const { html, parse }: {
     html: (files: { blocks: unknown[] }[], options: { outputFormat: string; drawFileList: boolean; matching: string }) => string;
@@ -14,6 +15,17 @@ const { html, parse }: {
 
 class DiffServer {
     start(projects: { name: string; directory: string }[], openBrowser: boolean): void {
+        const initial = new GitDiff(projects);
+        if (!initial.files.length) {
+            for (const error of initial.errors) println(error, MessageType.error);
+            if (initial.errors.length) {
+                process.exitCode = 1;
+            } else {
+                println('all clear', MessageType.info);
+            }
+            return;
+        }
+
         let diff: GitDiff | undefined;
         let revision = 0;
         const token = randomBytes(24).toString('hex');

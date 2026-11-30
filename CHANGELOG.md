@@ -2,6 +2,7 @@
 
 ## 1.10.0
 
+- 2026-11-30 nigit: Print `all clear` instead of opening the browser when `nigit diff` finds no changes
 - 2026-11-30 nigit: Add full-file diff and worktree editing to the browser viewer
 - 2026-11-30 nigit: Unify text diff rendering with syntax highlighting and change markers
 - 2026-11-30 nigit: Support resizing the browser diff file list
