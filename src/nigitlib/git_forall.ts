@@ -5,6 +5,8 @@ import { normalize, relative } from 'path';
 import { resolve } from 'path';
 import { TablePrinter } from './table-printer';
 
+export class WorkspaceNotFoundError extends Error { }
+
 export class GitForAll {
     static createWorkspaceFile(workspacePath: string, projName: string) {
         const filename = `${workspacePath}/.nigit.workspace`;
@@ -207,7 +209,7 @@ export class GitForAll {
         }
 
         if (mainProjPath == undefined) {
-            throw new Error('Failed to find a main project');
+            throw new WorkspaceNotFoundError('Failed to find a main project');
         }
 
         return mainProjPath;

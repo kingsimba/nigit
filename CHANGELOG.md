@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.0
+
+- 2026-11-30 nigit: Add a read-only browser diff viewer for nigit workspaces and standalone Git repositories
+  with file list updates on page refresh
+
 ## 1.8.10
 
 - 2026-10-26 nigit: Fix `nigit checkout` mixing branch names with commit ids in

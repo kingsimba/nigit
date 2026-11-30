@@ -1,6 +1,6 @@
 {
 	"name": "nigit",
-	"version": "1.8.10",
+	"version": "1.9.0",
 	"description": "A tool to manage large projects which consists of a group of GIT repositories",
 	"files": [
 		"dist/**/*.js"
@@ -16,7 +16,8 @@
 		"async": "^3.2.0",
 		"axios": "^0.33.0",
 		"colors": "^1.4.0",
-		"commander": "^5.1.0"
+		"commander": "^5.1.0",
+		"diff2html": "^3.4.66"
 	},
 	"devDependencies": {
 		"@types/adm-zip": "^0.4.33",

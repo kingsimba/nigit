@@ -38,7 +38,7 @@ _nigit_completions() {
     local cur
     cur="\${COMP_WORDS[COMP_CWORD]}"
 
-    local commands="clone list status branch tag pull push fetch start clean checkout checkout-info dump-info forall"
+    local commands="clone list status diff branch tag pull push fetch start clean checkout checkout-info dump-info forall"
     local cmd
 
     if [ "$COMP_CWORD" -eq 1 ]; then

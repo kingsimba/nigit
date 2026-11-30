@@ -5,6 +5,8 @@ import { GitSwitcher } from './nigitlib/git_switcher';
 import { GitForAll } from './nigitlib/git_forall';
 import { println, print, MessageType, CmdUtils } from './nigitlib/cmd_utils';
 import { GitStatus } from './nigitlib/git_status';
+import { diffServer } from './nigitlib/diff_server';
+import { GitDiff } from './nigitlib/git_diff';
 import { GitPull, GitPullOptions } from './nigitlib/git_pull';
 import { GitPush } from './nigitlib/git_push';
 import { GitProject } from './nigitlib/git_config';
@@ -46,6 +48,14 @@ program
     .description('Run "git status" for all projects')
     .action(() => {
         GitStatus.cmdStatus();
+    });
+
+program
+    .command('diff')
+    .description('Open a read-only workspace diff in the browser')
+    .option('--no-open', 'Print the URL without opening a browser')
+    .action((options: { open: boolean }) => {
+        diffServer.start(GitDiff.projects('.'), options.open);
     });
 
 program
