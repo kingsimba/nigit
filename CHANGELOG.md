@@ -1,8 +1,13 @@
 # Changelog
 
-## 1.9.0
+## 1.10.0
 
 - 2026-11-30 nigit: Add full-file diff and worktree editing to the browser viewer
+- 2026-11-30 nigit: Unify text diff rendering with syntax highlighting and change markers
+- 2026-11-30 nigit: Support resizing the browser diff file list
+
+## 1.9.0
+
 - 2026-11-30 nigit: Add a read-only browser diff viewer for nigit workspaces and standalone Git repositories
   with file list updates on page refresh
 

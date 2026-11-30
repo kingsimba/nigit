@@ -7,7 +7,10 @@ export function diffPage(nonce: string): string {
 *{box-sizing:border-box}body{margin:0;color:var(--ink);font:14px 'Segoe UI',sans-serif;background:#fff}
 header{height:48px;display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid var(--line);background:#f7f9fa}
 header strong{font-size:16px}#count,.message{color:var(--muted)}
-main{display:grid;grid-template-columns:minmax(220px,25%) minmax(0,1fr);height:calc(100dvh - 48px)}
+main{display:grid;grid-template-columns:clamp(160px,var(--sidebar-width,25%),60%) 5px minmax(0,1fr);height:calc(100dvh - 48px)}
+#sidebar-divider{cursor:col-resize;touch-action:none;background:var(--line)}
+#sidebar-divider:hover,#sidebar-divider:focus-visible,#sidebar-divider.dragging{background:var(--accent)}
+#sidebar-divider.dragging{user-select:none}
 nav{overflow:auto;border-right:1px solid var(--line);background:#f7f9fa;padding:10px 8px}
 nav details + details{margin-top:10px}
 nav summary{cursor:pointer;padding:7px;color:#17483f;background:#d8eae5;border-bottom:1px solid #accfc4;font-weight:700;overflow-wrap:anywhere}
@@ -44,12 +47,50 @@ h1{font-size:14px;font-weight:600;margin:0;overflow-wrap:anywhere;min-width:0}
 .d2h-light-color-scheme{--d2h-ins-bg-color:#eaf7ee;--d2h-ins-border-color:#cdebd6;--d2h-ins-highlight-bg-color:#bfe6cb;--d2h-ins-label-bg-color:#dcf2e3}
 .d2h-ins:not(.d2h-change) .d2h-code-line-ctn{display:inline;background-color:var(--d2h-ins-highlight-bg-color)}
 #modes button:disabled{opacity:.5;cursor:default}
-@media(max-width:650px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(90px,28%) minmax(0,1fr)}nav{border-right:0;border-bottom:1px solid var(--line)}.d2h-file-side-diff{min-width:50%}}
+@media(max-width:650px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(90px,28%) minmax(0,1fr)}#sidebar-divider{display:none}nav{border-right:0;border-bottom:1px solid var(--line)}.d2h-file-side-diff{min-width:50%}}
 </style></head><body>
 <header><strong>nigit diff</strong><span id="count"></span></header>
-<main><nav id="files" aria-label="Changed files"></nav><article><div class="toolbar"><h1 id="selected">Workspace changes</h1><div id="modes" aria-label="Diff view"></div></div><div id="patch" aria-live="polite"></div></article></main>
+<main><nav id="files" aria-label="Changed files"></nav><div id="sidebar-divider" role="separator" tabindex="0" aria-label="File list width" aria-controls="files" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="25"></div><article><div class="toolbar"><h1 id="selected">Workspace changes</h1><div id="modes" aria-label="Diff view"></div></div><div id="patch" aria-live="polite"></div></article></main>
 <script src="vs/loader.js"></script><script nonce="${nonce}">
 const files = document.getElementById('files');
+const divider = document.getElementById('sidebar-divider');
+const splitLayout = divider.parentElement;
+const sidebarMinWidth = 160;
+const sidebarMaxWidth = () => splitLayout.clientWidth * 0.6;
+const setSidebarWidth = width => {
+    splitLayout.style.setProperty('--sidebar-width', Math.max(sidebarMinWidth, Math.min(width, sidebarMaxWidth())) + 'px');
+};
+new ResizeObserver(() => {
+    if (!divider.clientWidth) return;
+    divider.setAttribute('aria-valuemin', String(Math.round(sidebarMinWidth / splitLayout.clientWidth * 100)));
+    divider.setAttribute('aria-valuemax', '60');
+    divider.setAttribute('aria-valuenow', String(Math.round(files.clientWidth / splitLayout.clientWidth * 100)));
+}).observe(files);
+divider.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || divider.classList.contains('dragging')) return;
+    const startX = event.clientX;
+    const startWidth = files.getBoundingClientRect().width;
+    divider.setPointerCapture(event.pointerId);
+    divider.classList.add('dragging');
+    const resize = move => {
+        if (move.pointerId === event.pointerId) setSidebarWidth(startWidth + move.clientX - startX);
+    };
+    divider.addEventListener('pointermove', resize);
+    divider.addEventListener('lostpointercapture', () => {
+        divider.removeEventListener('pointermove', resize);
+        divider.classList.remove('dragging');
+    }, { once: true });
+    event.preventDefault();
+});
+divider.addEventListener('keydown', event => {
+    const width = files.getBoundingClientRect().width;
+    if (event.key === 'ArrowLeft') setSidebarWidth(width - 20);
+    else if (event.key === 'ArrowRight') setSidebarWidth(width + 20);
+    else if (event.key === 'Home') setSidebarWidth(sidebarMinWidth);
+    else if (event.key === 'End') setSidebarWidth(sidebarMaxWidth());
+    else return;
+    event.preventDefault();
+});
 const modes = document.getElementById('modes');
 const patch = document.getElementById('patch');
 let activeButton, requestVersion = 0;
@@ -150,7 +191,7 @@ async function select(file, button, revision) {
     const editUrl = 'edit/' + revision + '/' + file.id;
     const render = async (view, editing = false) => {
             if (saving || (dirty() && !confirm('Discard unsaved changes?'))) return;
-            const reusable = diffEditor && activeButton === button && view === currentView && full && renderedSource;
+            const reusable = diffEditor && activeButton === button && view === currentView && renderedSource;
             if (!reusable) disposeDiffEditor();
             currentView = view;
             if (editing) full = true;
@@ -168,15 +209,12 @@ async function select(file, button, revision) {
             try {
                 let source;
                 if (reusable) source = renderedSource;
-                else if (full && view === 'working' && file.status[1] !== 'D') {
-                    const sourceResponse = await fetch(editUrl);
-                    if (sourceResponse.ok) source = await sourceResponse.json();
-                    else if (editing) throw new Error(await sourceResponse.text());
-                }
-                const engine = source && await loadMonaco();
                 const response = source ? undefined : await fetch('patch/' + revision + '/' + file.id + '/' + view + (full ? '/full' : ''));
                 if (response && !response.ok) throw new Error(await response.text());
                 const result = response && await response.json();
+                source = source || (result && result.source);
+                if (editing && !source?.version) throw new Error('This file cannot be edited.');
+                const engine = source && await loadMonaco();
                 if (version !== requestVersion) return;
                 if (source && !reusable) {
                     const layout = document.createElement('div');
@@ -185,11 +223,15 @@ async function select(file, button, revision) {
                     diffEditor = engine.editor.createDiffEditor(layout, {
                         theme: 'nigit', automaticLayout: true, renderSideBySide: true,
                         useInlineViewWhenSpaceIsLimited: false, enableSplitViewResizing: false,
-                        renderOverviewRuler: false, minimap: { enabled: false }, renderIndicators: true,
+                        renderOverviewRuler: true, minimap: { enabled: false }, renderIndicators: true,
                         renderLineHighlight: 'none', fontSize: 13, scrollBeyondLastLine: false,
                         ignoreTrimWhitespace: false, originalEditable: false, readOnly: true,
                     });
-                    models = [engine.editor.createModel(source.baseline), engine.editor.createModel(source.text)];
+                    const path = '/' + file.path;
+                    models = [
+                        engine.editor.createModel(source.baseline, undefined, engine.Uri.from({ scheme: 'nigit', authority: 'baseline', path })),
+                        engine.editor.createModel(source.text, undefined, engine.Uri.from({ scheme: 'nigit', authority: 'working', path })),
+                    ];
                     diffEditor.setModel({ original: models[0], modified: models[1] });
                     renderedSource = source;
                 }
@@ -197,7 +239,7 @@ async function select(file, button, revision) {
                     editor = diffEditor.getModifiedEditor();
                     if (!editing && editor.getValue() !== source.text) editor.setValue(source.text);
                     originalText = editor.getValue();
-                    diffEditor.updateOptions({ readOnly: !editing });
+                    diffEditor.updateOptions({ readOnly: !editing, hideUnchangedRegions: { enabled: !full } });
                 }
                 if (editing) {
                     const save = document.createElement('button');

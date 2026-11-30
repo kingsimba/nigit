@@ -91,13 +91,20 @@ export class GitDiff {
         }
     }
 
-    workingBaseline(id: number): string {
+    textDiff(id: number, staged: boolean): { baseline: string; text: string; version?: string } {
         const file = this.files[id];
-        if (file.status === '??') return '';
-        const baselinePath = /[RC]/.test(file.status[1]) ? file.previousPath : file.path;
-        return execFileSync('git', ['show', `:${baselinePath}`], {
-            cwd: this.directories[id], encoding: 'utf8', maxBuffer: 2 * 1024 * 1024,
-        });
+        const status = file.status[staged ? 0 : 1];
+        const baselinePath = /[RC]/.test(status) ? file.previousPath : file.path;
+        const read = (ref: string) => {
+            const bytes = execFileSync('git', ['show', ref], { cwd: this.directories[id], maxBuffer: 512 * 1024 });
+            const text = bytes.toString('utf8');
+            if (text.includes('\0') || !Buffer.from(text).equals(bytes)) throw new Error('Not UTF-8 text');
+            return text;
+        };
+        const baseline = file.status === '??' || status === 'A' ? '' : read(`${staged ? 'HEAD' : ''}:${baselinePath}`);
+        if (status === 'D') return { baseline, text: '' };
+        if (staged) return { baseline, text: read(`:${file.path}`) };
+        return { baseline, ...this.edit(id) };
     }
 
     patch(id: number, staged: boolean, full = false): string {

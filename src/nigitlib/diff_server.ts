@@ -58,7 +58,7 @@ class DiffServer {
                     }
                     if (request.method === 'GET') {
                         const id = Number(edit[2]);
-                        return send(200, 'application/json', JSON.stringify({ ...diff.edit(id), baseline: diff.workingBaseline(id) }));
+                        return send(200, 'application/json', JSON.stringify(diff.textDiff(id, false)));
                     }
                 } catch (error) {
                     return send(409, 'text/plain; charset=utf-8', error.message);
@@ -88,6 +88,16 @@ class DiffServer {
 
             try {
                 const patch = diff.patch(Number(match[2]), match[3] === 'staged', Boolean(match[4]));
+                if (!/^(Binary files .* differ|GIT binary patch)$/m.test(patch)) {
+                    try {
+                        const source = diff.textDiff(Number(match[2]), match[3] === 'staged');
+                        if (source.baseline !== source.text) {
+                            return send(200, 'application/json', JSON.stringify({ source }));
+                        }
+                    } catch {
+                        // unsupported text snapshots use the Git patch fallback
+                    }
+                }
                 const parsed = parse(patch);
                 const markup = html(parsed, { outputFormat: 'side-by-side', drawFileList: false, matching: 'none' });
                 const message = /^(Binary files .* differ|GIT binary patch)$/m.test(patch)

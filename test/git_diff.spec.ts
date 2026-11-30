@@ -25,6 +25,11 @@ describe('GitDiff', () => {
             assert.ok(diff.patch(0, true).includes('+staged'));
             assert.ok(diff.patch(0, false).includes('+working'));
             assert.ok(diff.patch(1, false).includes('+untracked'));
+            assert.deepEqual(diff.textDiff(0, true), { baseline: '', text: 'staged\n' });
+            assert.equal(diff.textDiff(0, false).baseline, 'staged\n');
+            assert.equal(diff.textDiff(0, false).text, 'staged\nworking\n');
+            assert.equal(diff.textDiff(1, false).baseline, '');
+            assert.equal(diff.textDiff(1, false).text, 'untracked\n');
             assert.equal(git(first, 'status', '--porcelain=v1', '-z'), before);
         } finally {
             rmdirSync(first, { recursive: true });
