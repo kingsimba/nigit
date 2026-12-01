@@ -59,6 +59,14 @@ program
     });
 
 program
+    .command('graph')
+    .description('Browse commits and compare revisions in the browser')
+    .option('--no-open', 'Print the URL without opening a browser')
+    .action((options: { open: boolean }) => {
+        diffServer.start(GitDiff.projects('.'), options.open, true);
+    });
+
+program
     .command('branch')
     .description('Show branch information')
     .option('--all', 'Show all branches.')

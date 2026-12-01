@@ -31,9 +31,30 @@ export class GitDiff {
     readonly errors: string[] = [];
     private readonly directories: string[] = [];
 
-    constructor(projects: { name: string; directory: string }[]) {
+    constructor(projects: { name: string; directory: string }[], readonly comparison?: { baseline: string; target?: string }) {
         for (const project of projects) {
             try {
+                if (comparison) {
+                    const revisions = [comparison.baseline, ...(comparison.target ? [comparison.target] : [])];
+                    if (!revisions.every(revision => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision))) throw new Error('Invalid commit ID');
+                    const run = (args: string[]) => execFileSync('git', args, {
+                        cwd: project.directory, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
+                    }).split('\0');
+                    const records = run(['diff', '--name-status', '--no-renames', '-z', ...revisions, '--']);
+                    const paths = new Set<string>();
+                    const add = (path: string, status: string) => {
+                        paths.add(path);
+                        this.directories.push(project.directory);
+                        this.files.push({ id: this.files.length, project: project.name, path, status });
+                    };
+                    for (let index = 0; records[index]; index += 2) add(records[index + 1], ` ${records[index]}`);
+                    if (!comparison.target) {
+                        for (const path of run(['ls-files', '--others', '--exclude-standard', '-z'])) {
+                            if (path && !paths.has(path)) add(path, '??');
+                        }
+                    }
+                    continue;
+                }
                 const records = execFileSync('git', ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all'], {
                     cwd: project.directory, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
                 }).split('\0');
@@ -51,6 +72,7 @@ export class GitDiff {
     }
 
     edit(id: number, update?: { text: string; version: string }): { text: string; version: string } {
+        if (this.comparison?.target) throw new Error('Commit comparisons are read-only');
         const file = this.files[id];
         if (file.status[1] === 'D') throw new Error('Deleted files cannot be edited');
         const root = realpathSync(this.directories[id]);
@@ -101,13 +123,15 @@ export class GitDiff {
             if (text.includes('\0') || !Buffer.from(text).equals(bytes)) throw new Error('Not UTF-8 text');
             return text;
         };
-        const baseline = file.status === '??' || status === 'A' ? '' : read(`${staged ? 'HEAD' : ''}:${baselinePath}`);
+        const baseline = file.status === '??' || status === 'A' ? '' : read(`${this.comparison?.baseline ?? (staged ? 'HEAD' : '')}:${baselinePath}`);
         if (status === 'D') return { baseline, text: '' };
+        if (this.comparison?.target) return { baseline, text: read(`${this.comparison.target}:${file.path}`) };
         if (staged) return { baseline, text: read(`:${file.path}`) };
         return { baseline, ...this.edit(id) };
     }
 
     revert(id: number): void {
+        if (this.comparison) throw new Error('Revert is unavailable in comparisons');
         const file = this.files[id];
         const cwd = this.directories[id];
         const root = realpathSync(cwd);
@@ -142,7 +166,10 @@ export class GitDiff {
         if (file.status === '??') {
             args.push('--no-index', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', file.path);
         } else {
-            if (staged) args.push('--cached');
+            if (this.comparison) {
+                args.push('--no-renames', this.comparison.baseline);
+                if (this.comparison.target) args.push(this.comparison.target);
+            } else if (staged) args.push('--cached');
             args.push('--', file.path);
             if (file.previousPath) args.push(file.previousPath);
         }

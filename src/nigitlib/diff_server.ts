@@ -1,4 +1,4 @@
-import { spawn } from 'child_process';
+import { execFileSync, spawn, spawnSync } from 'child_process';
 import { randomBytes } from 'crypto';
 import { readFileSync } from 'fs';
 import { createServer } from 'http';
@@ -6,6 +6,7 @@ import { AddressInfo } from 'net';
 import { dirname, join } from 'path';
 import { GitDiff } from './git_diff';
 import { diffPage } from './diff_page';
+import { graphPage } from './graph_page';
 import { MessageType, println } from './cmd_utils';
 
 const { html, parse }: {
@@ -14,9 +15,9 @@ const { html, parse }: {
 } = require('diff2html');
 
 class DiffServer {
-    start(projects: { name: string; directory: string }[], openBrowser: boolean): void {
-        const initial = new GitDiff(projects);
-        if (!initial.files.length) {
+    start(projects: { name: string; directory: string }[], openBrowser: boolean, graph = false): void {
+        const initial = graph ? undefined : new GitDiff(projects);
+        if (initial && !initial.files.length) {
             for (const error of initial.errors) println(error, MessageType.error);
             if (initial.errors.length) {
                 process.exitCode = 1;
@@ -26,8 +27,8 @@ class DiffServer {
             return;
         }
 
-        let diff: GitDiff | undefined;
         let revision = 0;
+        const views = new Map<string, { diff: GitDiff; revision: number }>();
         const token = randomBytes(24).toString('hex');
         const nonce = randomBytes(16).toString('base64');
         const root = `/${token}/`;
@@ -47,9 +48,120 @@ class DiffServer {
             if (request.headers.host !== `127.0.0.1:${port}`) {
                 return send(403, 'text/plain', 'Forbidden');
             }
-            const edit = request.url?.startsWith(root) && /^edit\/(\d+)\/(\d+)$/.exec(request.url.slice(root.length));
-            if (edit && diff?.files[Number(edit[2])]) {
-                if (Number(edit[1]) !== revision) return send(409, 'text/plain', 'Refresh the page before editing.');
+            if (!request.url?.startsWith(root)) return send(404, 'text/plain', 'Not found');
+            let route = request.url.slice(root.length);
+            let viewKey = '';
+            let viewProjects = projects;
+            let comparison: GitDiff['comparison'];
+            if (graph) {
+                if (request.method === 'GET' && route === '') return send(200, 'text/html; charset=utf-8', graphPage(nonce));
+                if (request.method === 'GET' && route === 'projects') return send(200, 'application/json', JSON.stringify(projects.map(project => project.name)));
+                const history = /^history\/(\d+)\/(\d+)$/.exec(route);
+                if (request.method === 'GET' && history && projects[Number(history[1])]) {
+                    const cwd = projects[Number(history[1])].directory;
+                    try {
+                        const hasHead = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd }).status === 0;
+                        const head = hasHead ? execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim() : '';
+                        const log = execFileSync('git', [
+                            'log', '--all', '--topo-order', '--no-color', '--decorate=short',
+                            '--format=%H%x00%P%x00%D%x00%ct%x00%an%x00%s',
+                            `--max-count=${Math.min(5000, Number(history[2]))}`,
+                            ...(hasHead ? ['HEAD'] : []), '--',
+                        ], { cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+                        const commits = log.trimEnd().split('\n').filter(Boolean).map(line => {
+                            const [hash, parents, refs, timestamp, author, subject] = line.split('\0');
+                            return {
+                                hash,
+                                parents: parents ? parents.split(' ') : [],
+                                refs: refs || '',
+                                timestamp: Number(timestamp),
+                                author,
+                                subject,
+                            };
+                        });
+                        return send(200, 'application/json', JSON.stringify({ head, commits }));
+                    } catch (error) {
+                        return send(500, 'text/plain; charset=utf-8', error.message);
+                    }
+                }
+                const commitDetail = /^commit\/(\d+)\/([a-f0-9]{40}|[a-f0-9]{64}|working)$/.exec(route);
+                if (request.method === 'GET' && commitDetail && projects[Number(commitDetail[1])]) {
+                    const project = projects[Number(commitDetail[1])];
+                    const cwd = project.directory;
+                    const node = commitDetail[2];
+                    try {
+                        if (node === 'working') {
+                            const snapshot = new GitDiff([project]);
+                            const stats = new Map<string, { additions: string; deletions: string }>();
+                            const hasHead = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd }).status === 0;
+                            if (hasHead) {
+                                const numstat = execFileSync('git', ['diff', '--no-renames', '--numstat', '-z', 'HEAD', '--'], { cwd, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+                                for (const entry of numstat.split('\0')) {
+                                    if (!entry) continue;
+                                    const [additions, deletions, ...rest] = entry.split('\t');
+                                    if (rest.length) stats.set(rest.join('\t'), { additions, deletions });
+                                }
+                            }
+                            const files = snapshot.files.map(file => {
+                                const stat = stats.get(file.path);
+                                return {
+                                    path: file.path,
+                                    status: file.status.trim() || 'M',
+                                    additions: stat?.additions,
+                                    deletions: stat?.deletions,
+                                };
+                            });
+                            return send(200, 'application/json', JSON.stringify({ working: true, files }));
+                        }
+                        const meta = execFileSync('git', [
+                            'show', '--no-patch', '--format=%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce%x00%at%x00%B', node, '--',
+                        ], { cwd, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
+                        const [hash, parents, authorName, authorEmail, committerName, committerEmail, timestamp, ...messageParts] = meta.split('\0');
+                        const statusRaw = execFileSync('git', [
+                            'show', '--no-renames', '--first-parent', '--format=', '--name-status', '-z', node, '--',
+                        ], { cwd, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }).split('\0');
+                        const statusMap = new Map<string, string>();
+                        for (let i = 0; statusRaw[i]; i += 2) {
+                            statusMap.set(statusRaw[i + 1], statusRaw[i]);
+                        }
+                        const numstatRaw = execFileSync('git', [
+                            'show', '--no-renames', '--first-parent', '--format=', '--numstat', '-z', node, '--',
+                        ], { cwd, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }).split('\0');
+                        const files: { path: string; status: string; additions: string; deletions: string }[] = [];
+                        for (const entry of numstatRaw) {
+                            if (!entry) continue;
+                            const [additions, deletions, ...rest] = entry.split('\t');
+                            const path = rest.join('\t');
+                            if (path) files.push({ path, status: statusMap.get(path) || 'M', additions, deletions });
+                        }
+                        return send(200, 'application/json', JSON.stringify({
+                            hash,
+                            parents: parents ? parents.split(' ') : [],
+                            authorName,
+                            authorEmail,
+                            committerName,
+                            committerEmail,
+                            timestamp: Number(timestamp),
+                            message: messageParts.join('\0').replace(/\n+$/, ''),
+                            files,
+                        }));
+                    } catch (error) {
+                        return send(500, 'text/plain; charset=utf-8', error.message);
+                    }
+                }
+                const compare = /^(compare\/(\d+)\/([a-f0-9]{40}|[a-f0-9]{64})\/([a-f0-9]{40}|[a-f0-9]{64}|working)\/[a-f0-9-]{36}\/)(.*)$/.exec(route);
+                if (!compare || !projects[Number(compare[2])]) return send(404, 'text/plain', 'Not found');
+                viewKey = compare[1];
+                viewProjects = [projects[Number(compare[2])]];
+                comparison = { baseline: compare[3], target: compare[4] === 'working' ? undefined : compare[4] };
+                route = compare[5];
+            }
+            const view = views.get(viewKey);
+            const diff = view?.diff;
+            const edit = /^edit\/(\d+)\/(\d+)$/.exec(route);
+            if (edit && view && diff?.files[Number(edit[2])]) {
+                if (comparison?.target) return send(405, 'text/plain', 'Commit comparisons are read-only');
+                if (Number(edit[1]) !== view.revision) return send(409, 'text/plain', 'Refresh the page before editing.');
                 try {
                     if (request.method === 'POST') {
                         if (request.headers.origin !== `http://127.0.0.1:${port}` || request.headers['content-type'] !== 'application/json') {
@@ -64,7 +176,7 @@ class DiffServer {
                         if (size > 4 * 1024 * 1024) return send(413, 'text/plain', 'Edit is too large.');
                         const update = JSON.parse(Buffer.concat(chunks).toString('utf8'));
                         if (typeof update?.text !== 'string' || typeof update.version !== 'string') return send(400, 'text/plain', 'Invalid edit.');
-                        if (Number(edit[1]) !== revision) return send(409, 'text/plain', 'Refresh the page before saving.');
+                        if (view !== views.get(viewKey)) return send(409, 'text/plain', 'Refresh the page before saving.');
                         diff.edit(Number(edit[2]), update);
                         return send(204, 'text/plain', '');
                     }
@@ -76,11 +188,11 @@ class DiffServer {
                     return send(409, 'text/plain; charset=utf-8', error.message);
                 }
             }
-            const revert = request.url?.startsWith(root) && /^revert\/(\d+)\/(\d+)$/.exec(request.url.slice(root.length));
-            if (revert && diff?.files[Number(revert[2])]) {
+            const revert = !comparison && /^revert\/(\d+)\/(\d+)$/.exec(route);
+            if (revert && view && diff?.files[Number(revert[2])]) {
                 if (request.method !== 'POST') return send(405, 'text/plain', 'Method not allowed');
                 if (request.headers.origin !== `http://127.0.0.1:${port}`) return send(403, 'text/plain', 'Forbidden');
-                if (Number(revert[1]) !== revision) return send(409, 'text/plain', 'Refresh the page before reverting.');
+                if (Number(revert[1]) !== view.revision) return send(409, 'text/plain', 'Refresh the page before reverting.');
                 try {
                     diff.revert(Number(revert[2]));
                     return send(204, 'text/plain', '');
@@ -89,7 +201,7 @@ class DiffServer {
                 }
             }
             if (request.method !== 'GET') return send(405, 'text/plain', 'Method not allowed');
-            const asset = request.url?.startsWith(`${root}vs/`) && /^((?:[\w-]+\/)*[\w.-]+\.(js|css|ttf))$/.exec(request.url.slice(root.length + 3));
+            const asset = /^vs\/((?:[\w-]+\/)*[\w.-]+\.(js|css|ttf))$/.exec(route);
             if (asset) {
                 const types = { js: 'text/javascript', css: 'text/css', ttf: 'font/ttf' };
                 try {
@@ -98,16 +210,17 @@ class DiffServer {
                     return send(404, 'text/plain', 'Not found');
                 }
             }
-            if (request.url === root) return send(200, 'text/html; charset=utf-8', diffPage(nonce));
-            if (request.url === `${root}style.css`) return send(200, 'text/css', stylesheet);
-            if (request.url === `${root}files`) {
-                diff = new GitDiff(projects);
-                revision++;
-                return send(200, 'application/json', JSON.stringify({ files: diff.files, errors: diff.errors, revision }));
+            if (route === '') return send(200, 'text/html; charset=utf-8', diffPage(nonce, Boolean(comparison)));
+            if (route === 'style.css') return send(200, 'text/css', stylesheet);
+            if (route === 'files') {
+                const snapshot = new GitDiff(viewProjects, comparison);
+                const current = { diff: snapshot, revision: ++revision };
+                views.set(viewKey, current);
+                return send(200, 'application/json', JSON.stringify({ files: snapshot.files, errors: snapshot.errors, revision: current.revision }));
             }
-            const match = request.url?.startsWith(root) && /^patch\/(\d+)\/(\d+)\/(staged|working)(\/full)?$/.exec(request.url.slice(root.length));
+            const match = /^patch\/(\d+)\/(\d+)\/(staged|working)(\/full)?$/.exec(route);
             if (!match || !diff) return send(404, 'text/plain', 'Not found');
-            if (Number(match[1]) !== revision) return send(409, 'text/plain', 'The file list has changed. Refresh the page.');
+            if (Number(match[1]) !== view.revision) return send(409, 'text/plain', 'The file list has changed. Refresh the page.');
             if (!diff.files[Number(match[2])]) return send(404, 'text/plain', 'Not found');
 
             try {
@@ -138,7 +251,7 @@ class DiffServer {
         });
         server.listen(0, '127.0.0.1', () => {
             const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${root}`;
-            console.log(`nigit diff: ${url}\nPress Ctrl+C to stop.`);
+            console.log(`nigit ${graph ? 'graph' : 'diff'}: ${url}\nPress Ctrl+C to stop.`);
             if (openBrowser) this.openBrowser(url);
         });
     }

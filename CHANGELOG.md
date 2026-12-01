@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.1
+
+- 2026-12-01 nigit: Add browser commit graph viewer with commit details and diff comparison
+
 ## 1.10.0
 
 - 2026-11-30 nigit: Print `all clear` instead of opening the browser when `nigit diff` finds no changes

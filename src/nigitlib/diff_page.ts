@@ -1,4 +1,4 @@
-export function diffPage(nonce: string): string {
+export function diffPage(nonce: string, comparison = false): string {
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>nigit diff</title><link rel="stylesheet" href="style.css">
@@ -387,7 +387,7 @@ async function load() {
         const isDeleted = !isNew && (file.status[0] === 'D' || file.status[1] === 'D');
         const isModified = !isNew && !isDeleted && (file.status[0] === 'M' || file.status[1] === 'M');
         let revertButton;
-        if (isNew || isDeleted || isModified) {
+        if (!${comparison} && (isNew || isDeleted || isModified)) {
             revertButton = document.createElement('button');
             revertButton.className = 'file-revert';
             revertButton.type = 'button';
@@ -447,7 +447,7 @@ async function load() {
     for (const error of result.errors) message(files, error);
     const first = files.querySelector('button.file-item');
     if (first) first.click();
-    else message(patch, result.errors.length ? 'No changes could be listed for the projects shown with errors.' : 'No workspace changes.');
+    else message(patch, result.errors.length ? 'No changes could be listed for the projects shown with errors.' : ${comparison ? "'No differences.'" : "'No workspace changes.'"});
 }
 
 load().catch(error => message(patch, error.message));
