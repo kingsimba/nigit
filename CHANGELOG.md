@@ -2,6 +2,7 @@
 
 ## 1.10.1
 
+- 2026-12-01 nigit: Show when the working copy is clean in the commit graph
 - 2026-12-01 nigit: Support switching, tracking, pushing, and deleting branches from the commit graph
 - 2026-12-01 nigit: Combine matching local and remote branch labels and bold the current branch
 - 2026-12-01 nigit: Add browser commit graph viewer with commit details and diff comparison

@@ -152,7 +152,10 @@ class DiffServer {
                             const [ref, hash] = line.split(' ');
                             refs[ref] = hash;
                         }
-                        return send(200, 'application/json', JSON.stringify({ head, commits, remotes, refs }));
+                        const workingClean = await runGit('git', [
+                            '--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=normal',
+                        ], { cwd }).then(result => result.stdout.length === 0, () => false);
+                        return send(200, 'application/json', JSON.stringify({ head, commits, remotes, refs, workingClean }));
                     } catch (error) {
                         return send(500, 'text/plain; charset=utf-8', error.message);
                     }

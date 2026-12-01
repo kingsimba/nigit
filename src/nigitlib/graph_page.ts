@@ -42,6 +42,7 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 .ref-branch{background:#e0f2fe;color:#0369a1;border-color:#bae6fd}
 .ref-remote{background:#f1f5f9;color:#475569;border-color:#cbd5e1}
 .ref-tag{background:#fef3c7;color:#92400e;border-color:#fde68a}
+.working-clean{flex:none;background:#e6f4ea;color:#17633a;border-color:#b9dcc5}
 .ref-remotes{margin-left:2px;padding-left:5px;border-left:1px solid currentColor;font-weight:400;font-style:italic;opacity:.82}
 .ref-head .ref-remotes{border-left-color:rgba(17,75,65,.3)}
 .ref-branch .ref-remotes{border-left-color:rgba(3,105,161,.3)}
@@ -859,7 +860,7 @@ function attachRowHandlers(item, row, node, outgoing) {
     };
 }
 
-function addRow(node, graphSvg, outgoing, refsText, subject, dateText, authorText, commitText, isMerge) {
+function addRow(node, graphSvg, outgoing, refsText, subject, dateText, authorText, commitText, isMerge, workingClean = false) {
     const item = document.createElement('li');
     const row = document.createElement('button');
     row.type = 'button';
@@ -876,6 +877,12 @@ function addRow(node, graphSvg, outgoing, refsText, subject, dateText, authorTex
     const refsEl = renderRefs(refsText);
     if (refsEl) dCell.append(refsEl);
     dCell.append(renderSubject(subject));
+    if (workingClean) {
+        const badge = document.createElement('span');
+        badge.className = 'ref working-clean';
+        badge.textContent = '\u2713 Clean';
+        dCell.append(badge);
+    }
 
     const dateCell = document.createElement('span');
     dateCell.className = 'cell-date';
@@ -895,7 +902,7 @@ function addRow(node, graphSvg, outgoing, refsText, subject, dateText, authorTex
     historyList.append(item);
 }
 
-function renderWorkingCopy(graphWidth, headLane, hasHead) {
+function renderWorkingCopy(graphWidth, headLane, hasHead, workingClean = false) {
     const layout = {
         lane: headLane,
         color: '#64748b',
@@ -903,7 +910,7 @@ function renderWorkingCopy(graphWidth, headLane, hasHead) {
         outgoing: hasHead ? [{ from: headLane, to: headLane, color: '#94a3b8' }] : [],
     };
     const svg = buildGraphSvg(layout, graphWidth, { isWorking: true });
-    addRow('working', svg, layout.outgoing, '', 'Working Copy', '', '*', '*', false);
+    addRow('working', svg, layout.outgoing, '', 'Working Copy', '', '*', '*', false, workingClean);
 }
 
 async function load() {
@@ -933,7 +940,7 @@ async function load() {
 
         collapseDetails();
         historyList.replaceChildren();
-        renderWorkingCopy(graphWidth, headLane, headIndex >= 0);
+        renderWorkingCopy(graphWidth, headLane, headIndex >= 0, data.workingClean === true);
 
         for (let i = 0; i < commits.length; i++) {
             const c = commits[i];
