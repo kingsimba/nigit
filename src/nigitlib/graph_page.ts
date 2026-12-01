@@ -59,6 +59,13 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 #context{position:fixed;z-index:10;margin:0;padding:4px;background:#fff;border:1px solid #cfd6da;border-radius:6px;box-shadow:0 6px 20px rgba(32,40,45,.16);min-width:170px}
 #context a{display:block;padding:6px 10px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:500}
 #context a:hover{background:var(--selected);color:#114b41}
+#branch-menu{position:fixed;z-index:11;padding:4px;background:#fff;border:1px solid #cfd6da;border-radius:6px;box-shadow:0 6px 20px rgba(32,40,45,.16)}
+#branch-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 10px;cursor:pointer}
+#branch-menu button:hover,#branch-menu button:focus-visible{background:var(--selected)}
+#branch-dialog{max-width:min(420px,calc(100% - 24px));border:1px solid #cfd6da;border-radius:6px;color:var(--ink);background:var(--surface)}
+#branch-dialog label{display:block;margin:8px 0;overflow-wrap:anywhere}
+#branch-dialog p{margin-top:0;overflow-wrap:anywhere}
+#branch-dialog button{margin:8px 6px 0 0}
 .details-card{display:flex;align-items:stretch;background:#f8fafb;border-top:1px solid var(--line);border-bottom:1px solid #cfd6da}
 .details-graph{width:var(--graph-col);flex:none;overflow:hidden;background:#fff}
 .details-graph svg{display:block;width:100%;height:100%}
@@ -107,6 +114,8 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 <button id="more" type="button" hidden>Load older commits</button>
 </main>
 <div id="context" hidden><a target="_blank" rel="noopener">Open Diff in New Tab</a></div>
+<div id="branch-menu" hidden></div>
+<dialog id="branch-dialog" aria-label="Branch operation"></dialog>
 <script nonce="${nonce}">
 const projects = document.getElementById('projects');
 const historyList = document.getElementById('history');
@@ -117,6 +126,11 @@ const clearBtn = document.getElementById('clear-selection');
 const selectionHint = document.getElementById('selection-hint');
 const context = document.getElementById('context');
 const contextLink = context.querySelector('a');
+const branchMenu = document.getElementById('branch-menu');
+const branchDialog = document.getElementById('branch-dialog');
+let branchRefs = {};
+let branchRemotes = [];
+let branchBusy = false;
 const selected = [];
 let expandedNode = null;
 let expandedCard = null;
@@ -204,7 +218,7 @@ function tagIcon() {
     return svg;
 }
 
-function renderRefs(refsText) {
+function legacyRenderRefs(refsText) {
     if (!refsText) return null;
     const tokens = refsText.split(', ').filter(Boolean);
     if (tokens.length === 0) return null;
@@ -293,6 +307,168 @@ function renderRefs(refsText) {
     }
     return wrap;
 }
+
+function branchPrompt(message, choices, fields = []) {
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const description = document.createElement('p');
+    description.textContent = message;
+    form.append(description, ...fields);
+    for (const [value, text] of [['cancel', 'Cancel'], ...choices]) {
+        const button = document.createElement('button');
+        button.value = value;
+        button.textContent = text;
+        form.append(button);
+    }
+    branchDialog.replaceChildren(form);
+    branchDialog.returnValue = 'cancel';
+    branchDialog.showModal();
+    return new Promise(resolve => branchDialog.addEventListener('close', () => resolve(branchDialog.returnValue), { once: true }));
+}
+
+function branchCheckbox(text) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    label.append(input, document.createTextNode(' ' + text));
+    return { label, input };
+}
+
+async function branchOperation(work) {
+    if (branchBusy) return;
+    branchBusy = true;
+    const project = projects.value;
+    projects.disabled = true;
+    const send = async (action, branch, remote, force) => {
+        const expected = branchRefs['refs/remotes/' + remote + '/' + branch] || '';
+        const response = await fetch('branch/' + project, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, branch, remote, force, expected }),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        detailCache.clear();
+    };
+    try {
+        if (await work(send)) await load();
+    } catch (error) {
+        await load();
+        await branchPrompt(error.message, []);
+    } finally {
+        projects.disabled = false;
+        branchBusy = false;
+    }
+}
+
+function renderRefs(refsText) {
+    if (!refsText) return null;
+    const tokens = refsText.split(', ');
+    const locals = new Map();
+    const remotes = [];
+    const wrap = document.createElement('span');
+    wrap.className = 'refs';
+    for (const token of tokens) {
+        const ref = token.startsWith('HEAD -> ') ? token.slice(8) : token;
+        if (ref.startsWith('refs/heads/')) {
+            locals.set(ref.slice(11), { current: ref !== token, remotes: [] });
+        } else if (ref.startsWith('refs/remotes/')) {
+            const name = ref.slice(13);
+            const remote = branchRemotes.filter(candidate => name.startsWith(candidate + '/')).sort((first, second) => second.length - first.length)[0];
+            const branch = remote ? name.slice(remote.length + 1) : '';
+            if (branch && branch !== 'HEAD') remotes.push({ remote, branch });
+            else wrap.append(...legacyRenderRefs(name).children);
+        } else {
+            wrap.append(...legacyRenderRefs(ref.replace('tag: refs/tags/', 'tag: ')).children);
+        }
+    }
+    for (const entry of remotes) locals.get(entry.branch)?.remotes.push(entry.remote);
+    for (const [branch, local] of locals) {
+        const pill = makeBranchPill(branch, local.current ? 'ref-head' : 'ref-branch', true, local.current, local.remotes);
+        for (const remote of local.remotes) {
+            const hint = document.createElement('span');
+            hint.className = 'ref-remotes';
+            hint.textContent = remote;
+            hint.title = remote + '/' + branch;
+            hint.ondblclick = event => { event.stopPropagation(); switchRemote(branch, remote); };
+            pill.append(hint);
+        }
+        wrap.prepend(pill);
+    }
+    for (const { remote, branch } of remotes) {
+        if (!locals.has(branch)) wrap.append(makeBranchPill(branch, 'ref-remote', false, false, [remote]));
+    }
+    return wrap;
+}
+
+function switchRemote(branch, remote) {
+    branchOperation(async send => {
+        let action = 'track';
+        if (branchRefs['refs/heads/' + branch]) {
+            action = await branchPrompt('Local branch ' + branch + ' already exists. Replace it with ' + remote + '/' + branch + '?',
+                [['switch', 'Switch to Local'], ['replace', 'Replace and Switch']]);
+        }
+        if (action === 'cancel') return false;
+        await send(action, branch, remote);
+        return true;
+    });
+}
+
+function makeBranchPill(branch, style, local, current, remotes) {
+    const pill = document.createElement('span');
+    pill.className = 'ref ' + style;
+    pill.dataset.branch = branch;
+    pill.dataset.branchAction = '';
+    if (local) pill.append(branchIcon());
+    pill.append(document.createTextNode(local ? branch : remotes[0] + '/' + branch));
+    pill.ondblclick = event => {
+        event.stopPropagation();
+        if (!local) switchRemote(branch, remotes[0]);
+        else if (!current) branchOperation(async send => { await send('switch', branch); return true; });
+    };
+    pill.oncontextmenu = event => {
+        event.preventDefault();
+        event.stopPropagation();
+        context.hidden = true;
+        branchMenu.replaceChildren();
+        const item = (text, work) => {
+            const button = document.createElement('button');
+            button.textContent = text;
+            button.onclick = () => { branchMenu.hidden = true; branchOperation(work); };
+            branchMenu.append(button);
+        };
+        if (local && branchRemotes.length) item('Push with Force-with-Lease', async send => {
+            const label = document.createElement('label');
+            const select = document.createElement('select');
+            for (const remote of branchRemotes) select.add(new Option(remote, remote));
+            if (remotes.length) select.value = remotes[0];
+            label.append('Remote ', select);
+            if (await branchPrompt('Push ' + branch + ' with force-with-lease?', [['push', 'Push']], [label]) !== 'push') return false;
+            await send('push', branch, select.value);
+            return true;
+        });
+        const canDelete = !current && ![...historyList.querySelectorAll('.ref-head[data-branch]')].some(ref => ref.dataset.branch === branch);
+        if (local && canDelete) item('Delete Branch', async send => {
+            const force = branchCheckbox('Force Delete');
+            const remoteOptions = remotes.map(remote => ({ remote, ...branchCheckbox('Also delete ' + remote + '/' + branch) }));
+            if (await branchPrompt('Delete local branch ' + branch + '?', [['delete', 'Yes, delete']], [force.label, ...remoteOptions.map(option => option.label)]) !== 'delete') return false;
+            await send('delete-local', branch, undefined, force.input.checked);
+            for (const option of remoteOptions) if (option.input.checked) await send('delete-remote', branch, option.remote);
+            return true;
+        });
+        if (canDelete) for (const remote of remotes) item(remotes.length === 1 ? 'Delete Remote Branch' : 'Delete Remote Branch: ' + remote, async send => {
+            if (await branchPrompt('Delete remote branch ' + remote + '/' + branch + '?', [['delete', 'Yes, delete']]) !== 'delete') return false;
+            await send('delete-remote', branch, remote);
+            return true;
+        });
+        branchMenu.hidden = !branchMenu.childElementCount;
+        branchMenu.style.left = Math.max(0, Math.min(event.clientX, innerWidth - branchMenu.offsetWidth)) + 'px';
+        branchMenu.style.top = Math.max(0, Math.min(event.clientY, innerHeight - branchMenu.offsetHeight)) + 'px';
+        branchMenu.firstElementChild?.focus();
+    };
+    return pill;
+}
+
+document.addEventListener('click', event => { if (!branchMenu.contains(event.target)) branchMenu.hidden = true; });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') branchMenu.hidden = true; });
 
 function renderSubject(text) {
     const span = document.createElement('span');
@@ -653,6 +829,7 @@ async function expandDetails(item, node, outgoing) {
 
 function attachRowHandlers(item, row, node, outgoing) {
     row.onclick = event => {
+        if (event.target.closest('[data-branch-action]')) return;
         if (event.ctrlKey || event.metaKey) {
             collapseDetails();
             const index = selected.indexOf(node);
@@ -732,6 +909,7 @@ function renderWorkingCopy(graphWidth, headLane, hasHead) {
 async function load() {
     const current = ++request;
     context.hidden = true;
+    branchMenu.hidden = true;
     more.hidden = true;
     status.textContent = 'Loading history...';
     try {
@@ -741,6 +919,8 @@ async function load() {
         if (current !== request) return;
 
         const commits = data.commits || [];
+        branchRefs = data.refs;
+        branchRemotes = data.remotes;
         const head = data.head || '';
         currentHead = head;
         const { layouts, maxLanes } = computeGraph(commits);

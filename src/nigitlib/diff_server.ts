@@ -1,4 +1,5 @@
-import { execFileSync, spawn, spawnSync } from 'child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'child_process';
+import { promisify } from 'util';
 import { randomBytes } from 'crypto';
 import { readFileSync } from 'fs';
 import { createServer } from 'http';
@@ -8,6 +9,49 @@ import { GitDiff } from './git_diff';
 import { diffPage } from './diff_page';
 import { graphPage } from './graph_page';
 import { MessageType, println } from './cmd_utils';
+
+const runGit = promisify(execFile);
+
+export async function graphBranchAction(cwd: string, input: Record<string, unknown>): Promise<void> {
+    const git = async (...args: string[]) => (await runGit('git', args, { cwd })).stdout.trim();
+    const { action, branch, remote, force, expected } = input;
+    if (typeof branch !== 'string' || !branch || branch.startsWith('-') || branch === 'HEAD') throw new Error('Invalid branch name.');
+    const localRef = 'refs/heads/' + branch;
+    await git('check-ref-format', localRef);
+    if (remote !== undefined && (typeof remote !== 'string' || remote.startsWith('-') || !(await git('remote')).split('\n').includes(remote))) {
+        throw new Error('Unknown remote.');
+    }
+    const trackingRef = 'refs/remotes/' + remote + '/' + branch;
+    const current = await git('symbolic-ref', '-q', 'HEAD').catch(() => '');
+    switch (action) {
+        case 'switch':
+            await git('show-ref', '--verify', localRef);
+            await git('switch', '--no-guess', '--', branch);
+            return;
+        case 'track':
+        case 'replace':
+            if (!remote) throw new Error('Select a remote.');
+            await git('show-ref', '--verify', trackingRef);
+            await git('switch', action === 'replace' ? '-C' : '-c', branch, '--track', '--', trackingRef);
+            return;
+        case 'delete-local':
+            if (current === localRef) throw new Error('Cannot delete the current branch.');
+            await git('branch', force === true ? '-D' : '-d', '--', branch);
+            return;
+        case 'push':
+        case 'delete-remote': {
+            if (!remote) throw new Error('Select a remote.');
+            if (action === 'delete-remote' && (current === localRef || !expected)) throw new Error('Cannot delete this remote branch.');
+            if (typeof expected !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})?$/.test(expected)) throw new Error('Invalid remote lease.');
+            if (action === 'push') await git('show-ref', '--verify', localRef);
+            await git('push', '--force-with-lease=' + localRef + ':' + expected, '--', remote,
+                (action === 'push' ? localRef : '') + ':' + localRef);
+            return;
+        }
+        default:
+            throw new Error('Unknown branch operation.');
+    }
+}
 
 const { html, parse }: {
     html: (files: { blocks: unknown[] }[], options: { outputFormat: string; drawFileList: boolean; matching: string }) => string;
@@ -56,6 +100,26 @@ class DiffServer {
             if (graph) {
                 if (request.method === 'GET' && route === '') return send(200, 'text/html; charset=utf-8', graphPage(nonce));
                 if (request.method === 'GET' && route === 'projects') return send(200, 'application/json', JSON.stringify(projects.map(project => project.name)));
+                const branchAction = /^branch\/(\d+)$/.exec(route);
+                if (request.method === 'POST' && branchAction && projects[Number(branchAction[1])]) {
+                    if (request.headers.origin !== `http://127.0.0.1:${port}` || request.headers['content-type'] !== 'application/json') return send(403, 'text/plain', 'Forbidden');
+                    try {
+                        const chunks: Buffer[] = [];
+                        let size = 0;
+                        for await (const chunk of request) {
+                            size += chunk.length;
+                            if (size > 8192) {
+                                send(413, 'text/plain', 'Request is too large.');
+                                return;
+                            }
+                            chunks.push(chunk);
+                        }
+                        await graphBranchAction(projects[Number(branchAction[1])].directory, JSON.parse(Buffer.concat(chunks).toString('utf8')));
+                        return send(204, 'text/plain', '');
+                    } catch (error) {
+                        return send(409, 'text/plain', error.message);
+                    }
+                }
                 const history = /^history\/(\d+)\/(\d+)$/.exec(route);
                 if (request.method === 'GET' && history && projects[Number(history[1])]) {
                     const cwd = projects[Number(history[1])].directory;
@@ -63,7 +127,7 @@ class DiffServer {
                         const hasHead = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd }).status === 0;
                         const head = hasHead ? execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim() : '';
                         const log = execFileSync('git', [
-                            'log', '--all', '--topo-order', '--no-color', '--decorate=short',
+                            'log', '--all', '--topo-order', '--no-color', '--decorate=full',
                             '--format=%H%x00%P%x00%D%x00%ct%x00%an%x00%s',
                             `--max-count=${Math.min(5000, Number(history[2]))}`,
                             ...(hasHead ? ['HEAD'] : []), '--',
@@ -79,7 +143,16 @@ class DiffServer {
                                 subject,
                             };
                         });
-                        return send(200, 'application/json', JSON.stringify({ head, commits }));
+                        const remotes = (await runGit('git', ['remote'], { cwd })).stdout.trim().split('\n').filter(Boolean);
+                        const refs: Record<string, string> = {};
+                        const refLines = (await runGit('git', [
+                            'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes',
+                        ], { cwd })).stdout.trim().split('\n').filter(Boolean);
+                        for (const line of refLines) {
+                            const [ref, hash] = line.split(' ');
+                            refs[ref] = hash;
+                        }
+                        return send(200, 'application/json', JSON.stringify({ head, commits, remotes, refs }));
                     } catch (error) {
                         return send(500, 'text/plain; charset=utf-8', error.message);
                     }
