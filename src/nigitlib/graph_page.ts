@@ -26,7 +26,6 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 .grid-header>span:first-child{border-left:0;justify-content:center}
 .grid-header>span:last-child{justify-content:flex-end;padding-right:12px}
 #history{margin:0;padding:0;list-style:none}
-#history>li{border-bottom:1px solid #f2f4f6}
 .row{display:grid;grid-template-columns:var(--cols);align-items:center;width:100%;height:var(--row-h);padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
 .row:hover{background:var(--hover)}
 .row[aria-pressed=true]{background:var(--selected);box-shadow:inset 3px 0 0 var(--accent)}
@@ -67,6 +66,12 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 #branch-dialog label{display:block;margin:8px 0;overflow-wrap:anywhere}
 #branch-dialog p{margin-top:0;overflow-wrap:anywhere}
 #branch-dialog button{margin:8px 6px 0 0}
+#diff-dialog{width:calc(100% - 40px);max-width:none;height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);overflow:hidden}
+#diff-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+#diff-dialog::backdrop{background:rgba(32,40,45,.55)}
+#diff-dialog form{display:flex;justify-content:flex-end;padding:6px 10px;border-bottom:1px solid var(--line)}
+#diff-dialog button{padding:4px 10px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer}
+#diff-dialog iframe{display:block;width:100%;height:100%;border:0;background:#fff}
 .details-card{display:flex;align-items:stretch;background:#f8fafb;border-top:1px solid var(--line);border-bottom:1px solid #cfd6da}
 .details-graph{width:var(--graph-col);flex:none;overflow:hidden;background:#fff}
 .details-graph svg{display:block;width:100%;height:100%}
@@ -106,7 +111,7 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 <span class="header-spacer"></span>
 <span id="selection-hint">Click a commit for details · Hold Ctrl + click 2 nodes to compare</span>
 <button id="clear-selection" type="button" hidden>Clear</button>
-<a id="compare" hidden target="_blank" rel="noopener">Open Diff in New Tab</a>
+<a id="compare" hidden>Open Diff</a>
 </div></header>
 <main>
 <div class="grid-header" aria-hidden="true"><span>Graph</span><span>Description</span><span>Date</span><span>Author</span><span>Commit</span></div>
@@ -114,9 +119,13 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 <p id="status" role="status"></p>
 <button id="more" type="button" hidden>Load older commits</button>
 </main>
-<div id="context" hidden><a target="_blank" rel="noopener">Open Diff in New Tab</a></div>
+<div id="context" hidden><a>Open Diff</a></div>
 <div id="branch-menu" hidden></div>
 <dialog id="branch-dialog" aria-label="Branch operation"></dialog>
+<dialog id="diff-dialog" aria-label="Diff view">
+<form method="dialog"><button autofocus>Close Diff</button></form>
+<iframe title="Diff view"></iframe>
+</dialog>
 <script nonce="${nonce}">
 const projects = document.getElementById('projects');
 const historyList = document.getElementById('history');
@@ -129,6 +138,9 @@ const context = document.getElementById('context');
 const contextLink = context.querySelector('a');
 const branchMenu = document.getElementById('branch-menu');
 const branchDialog = document.getElementById('branch-dialog');
+const diffDialog = document.getElementById('diff-dialog');
+const diffFrame = diffDialog.querySelector('iframe');
+diffDialog.addEventListener('close', () => diffFrame.removeAttribute('src'));
 let branchRefs = {};
 let branchRemotes = [];
 let branchBusy = false;
@@ -159,6 +171,12 @@ function nodeLabel(node) {
 
 function prepareLink(link) {
     link.href = ['compare', projects.value, ...orderedEndpoints(), crypto.randomUUID(), ''].join('/');
+}
+
+function openDiff(event) {
+    event.preventDefault();
+    diffFrame.src = event.currentTarget.href;
+    diffDialog.showModal();
 }
 
 function refreshSelection() {
@@ -487,9 +505,17 @@ function renderSubject(text) {
     return span;
 }
 
-function computeGraph(commits) {
-    const lanes = [];
-    let colorSeq = 0;
+function computeGraph(commits, head) {
+    const positions = new Map(commits.map((commit, index) => [commit.hash, index]));
+    const continuations = commits.map((commit, index) => commit.parents.filter(parent => !positions.has(parent) || positions.get(parent) > index));
+    for (const [index, commit] of commits.entries()) {
+        for (const parent of commit.parents) {
+            const parentIndex = positions.get(parent);
+            if (parentIndex < index) continuations[parentIndex].push(commit.hash);
+        }
+    }
+    const lanes = positions.has(head) ? [{ hash: head, color: COLORS[0] }] : [];
+    let colorSeq = lanes.length;
     let maxLanes = 1;
     const allocColor = () => COLORS[(colorSeq++) % COLORS.length];
     const findFree = () => {
@@ -497,7 +523,8 @@ function computeGraph(commits) {
         return idx >= 0 ? idx : lanes.length;
     };
 
-    const layouts = commits.map(commit => {
+    const layouts = commits.map((commit, index) => {
+        const nextHashes = continuations[index];
         const matching = [];
         for (let i = 0; i < lanes.length; i++) {
             if (lanes[i] && lanes[i].hash === commit.hash) matching.push(i);
@@ -533,30 +560,17 @@ function computeGraph(commits) {
             if (i !== lane && lanes[i]) outgoing.push({ from: i, to: i, color: lanes[i].color });
         }
 
-        if (commit.parents.length === 0) {
+        if (nextHashes.length === 0) {
             lanes[lane] = null;
         } else {
-            const p0 = commit.parents[0];
-            const existingP0 = lanes.findIndex((l, i) => i !== lane && l && l.hash === p0);
-            if (existingP0 >= 0) {
-                outgoing.push({ from: lane, to: existingP0, color });
-                lanes[lane] = null;
-            } else {
-                lanes[lane] = { hash: p0, color };
-                outgoing.push({ from: lane, to: lane, color });
-            }
+            lanes[lane] = { hash: nextHashes[0], color };
+            outgoing.push({ from: lane, to: lane, color });
 
-            for (let k = 1; k < commit.parents.length; k++) {
-                const pk = commit.parents[k];
-                const existingPk = lanes.findIndex(l => l && l.hash === pk);
-                if (existingPk >= 0) {
-                    outgoing.push({ from: lane, to: existingPk, color: lanes[existingPk].color });
-                } else {
-                    const freeIdx = findFree();
-                    const pColor = allocColor();
-                    lanes[freeIdx] = { hash: pk, color: pColor };
-                    outgoing.push({ from: lane, to: freeIdx, color: pColor });
-                }
+            for (let k = 1; k < nextHashes.length; k++) {
+                const freeIdx = findFree();
+                const parentColor = allocColor();
+                lanes[freeIdx] = { hash: nextHashes[k], color: parentColor };
+                outgoing.push({ from: lane, to: freeIdx, color: parentColor });
             }
         }
 
@@ -575,11 +589,6 @@ function laneX(i) {
 function buildGraphSvg(layout, width, options) {
     const svg = svgEl('svg', { width, height: ROW_H, viewBox: '0 0 ' + width + ' ' + ROW_H, 'aria-hidden': 'true' });
     const cy = ROW_H / 2;
-
-    if (options.connectFromWorking) {
-        const wx = laneX(options.headLane);
-        svg.append(svgEl('line', { x1: wx, y1: 0, x2: wx, y2: cy, stroke: '#94a3b8', 'stroke-width': 1.8, 'stroke-dasharray': '2.5 2.5' }));
-    }
 
     for (const seg of layout.incoming) {
         const x1 = laneX(seg.from);
@@ -643,14 +652,12 @@ function renderFileList(files, diffBaseline, diffTarget) {
     if (diffBaseline && diffTarget) {
         const diffLink = document.createElement('a');
         diffLink.className = 'details-diff-link';
-        diffLink.target = '_blank';
-        diffLink.rel = 'noopener';
         diffLink.textContent = 'Open Diff View';
         const setHref = () => {
             diffLink.href = ['compare', projects.value, diffBaseline, diffTarget, crypto.randomUUID(), ''].join('/');
         };
         setHref();
-        diffLink.onclick = setHref;
+        diffLink.onclick = event => { setHref(); openDiff(event); };
         header.append(diffLink);
     }
     box.append(header);
@@ -907,7 +914,7 @@ function renderWorkingCopy(graphWidth, headLane, hasHead, workingClean = false) 
         lane: headLane,
         color: '#64748b',
         incoming: [],
-        outgoing: hasHead ? [{ from: headLane, to: headLane, color: '#94a3b8' }] : [],
+        outgoing: hasHead ? [{ from: headLane, to: headLane, color: COLORS[0] }] : [],
     };
     const svg = buildGraphSvg(layout, graphWidth, { isWorking: true });
     addRow('working', svg, layout.outgoing, '', 'Working Copy', '', '*', '*', false, workingClean);
@@ -930,7 +937,7 @@ async function load() {
         branchRemotes = data.remotes;
         const head = data.head || '';
         currentHead = head;
-        const { layouts, maxLanes } = computeGraph(commits);
+        const { layouts, maxLanes } = computeGraph(commits, head);
         const graphWidth = Math.max(40, maxLanes * LANE_W + PAD_X * 2);
         currentGraphWidth = graphWidth;
         document.documentElement.style.setProperty('--graph-col', graphWidth + 'px');
@@ -945,11 +952,7 @@ async function load() {
         for (let i = 0; i < commits.length; i++) {
             const c = commits[i];
             const isHead = c.hash === head;
-            const svg = buildGraphSvg(layouts[i], graphWidth, {
-                isHead,
-                connectFromWorking: isHead && headIndex === 0,
-                headLane,
-            });
+            const svg = buildGraphSvg(layouts[i], graphWidth, { isHead });
             addRow(c.hash, svg, layouts[i].outgoing, c.refs, c.subject, formatDate(c.timestamp), c.author, c.hash.slice(0, 8), c.parents.length > 1);
         }
 
@@ -977,8 +980,8 @@ projects.onchange = () => {
 };
 clearBtn.onclick = () => { selected.length = 0; collapseDetails(); refreshSelection(); };
 more.onclick = () => { limit = Math.min(5000, limit + 200); load(); };
-compare.onclick = () => prepareLink(compare);
-contextLink.onclick = () => { context.hidden = true; };
+compare.onclick = event => { prepareLink(compare); openDiff(event); };
+contextLink.onclick = event => { context.hidden = true; prepareLink(contextLink); openDiff(event); };
 document.addEventListener('click', event => { if (!context.contains(event.target)) context.hidden = true; });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') context.hidden = true; });
 fetch('projects').then(response => {

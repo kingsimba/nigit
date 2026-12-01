@@ -83,7 +83,8 @@ class DiffServer {
             response.setHeader('Cache-Control', 'no-store');
             response.setHeader('Referrer-Policy', 'no-referrer');
             response.setHeader('X-Content-Type-Options', 'nosniff');
-            response.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'; font-src 'self'; frame-ancestors 'none'`);
+            const contentPolicy = `default-src 'none'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'self'; font-src 'self'`;
+            response.setHeader('Content-Security-Policy', `${contentPolicy}; frame-ancestors 'none'`);
             const send = (status: number, type: string, body: string | Buffer) => {
                 response.writeHead(status, { 'Content-Type': type });
                 response.end(body);
@@ -98,7 +99,10 @@ class DiffServer {
             let viewProjects = projects;
             let comparison: GitDiff['comparison'];
             if (graph) {
-                if (request.method === 'GET' && route === '') return send(200, 'text/html; charset=utf-8', graphPage(nonce));
+                if (request.method === 'GET' && route === '') {
+                    response.setHeader('Content-Security-Policy', `${contentPolicy}; frame-ancestors 'none'; frame-src 'self'`);
+                    return send(200, 'text/html; charset=utf-8', graphPage(nonce));
+                }
                 if (request.method === 'GET' && route === 'projects') return send(200, 'application/json', JSON.stringify(projects.map(project => project.name)));
                 const branchAction = /^branch\/(\d+)$/.exec(route);
                 if (request.method === 'POST' && branchAction && projects[Number(branchAction[1])]) {
@@ -127,11 +131,10 @@ class DiffServer {
                         const hasHead = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd }).status === 0;
                         const head = hasHead ? execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim() : '';
                         const log = execFileSync('git', [
-                            'log', '--all', '--topo-order', '--no-color', '--decorate=full',
+                            'log', '--all', '--date-order', '--no-color', '--decorate=full',
                             '--format=%H%x00%P%x00%D%x00%ct%x00%an%x00%s',
-                            `--max-count=${Math.min(5000, Number(history[2]))}`,
                             ...(hasHead ? ['HEAD'] : []), '--',
-                        ], { cwd, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+                        ], { cwd, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 });
                         const commits = log.trimEnd().split('\n').filter(Boolean).map(line => {
                             const [hash, parents, refs, timestamp, author, subject] = line.split('\0');
                             return {
@@ -142,7 +145,8 @@ class DiffServer {
                                 author,
                                 subject,
                             };
-                        });
+                        }).sort((first, second) => second.timestamp - first.timestamp)
+                            .slice(0, Math.min(5000, Number(history[2])));
                         const remotes = (await runGit('git', ['remote'], { cwd })).stdout.trim().split('\n').filter(Boolean);
                         const refs: Record<string, string> = {};
                         const refLines = (await runGit('git', [
@@ -286,7 +290,10 @@ class DiffServer {
                     return send(404, 'text/plain', 'Not found');
                 }
             }
-            if (route === '') return send(200, 'text/html; charset=utf-8', diffPage(nonce, Boolean(comparison)));
+            if (route === '') {
+                if (comparison) response.setHeader('Content-Security-Policy', `${contentPolicy}; frame-ancestors 'self'`);
+                return send(200, 'text/html; charset=utf-8', diffPage(nonce, Boolean(comparison)));
+            }
             if (route === 'style.css') return send(200, 'text/css', stylesheet);
             if (route === 'files') {
                 const snapshot = new GitDiff(viewProjects, comparison);
