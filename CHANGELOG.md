@@ -2,6 +2,7 @@
 
 ## 1.10.1
 
+- 2026-12-01 nigit: Combine matching local and remote branch labels and bold the current branch
 - 2026-12-01 nigit: Add browser commit graph viewer with commit details and diff comparison
 
 ## 1.10.0

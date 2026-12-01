@@ -3,10 +3,13 @@ export function graphPage(nonce: string): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nigit graph</title>
 <style nonce="${nonce}">
-:root{color-scheme:light;--line:#dde2e5;--ink:#20282d;--muted:#5c6b73;--accent:#17685a;--surface:#f6f8fa;--hover:#f1f5f7;--selected:#dff0eb;--row-h:26px;--graph-col:40px;--cols:var(--graph-col) minmax(0,1fr) 136px 120px 84px}
+:root{color-scheme:light;--line:#dde2e5;--ink:#20282d;--muted:#5c6b73;--accent:#17685a;--surface:#f6f8fa;--hover:#f1f5f7;--selected:#dff0eb;--row-h:26px;--graph-col:40px;--max-w:1280px;--cols:var(--graph-col) minmax(0,1fr) 136px 120px 84px}
 *{box-sizing:border-box}
-body{margin:0;color:var(--ink);background:#fff;font:13px/1.4 'Segoe UI',system-ui,-apple-system,sans-serif}
-header{position:sticky;top:0;z-index:3;height:44px;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--line)}
+body{margin:0;color:var(--ink);background:var(--surface);font:13px/1.4 'Segoe UI',system-ui,-apple-system,sans-serif}
+header{position:sticky;top:0;z-index:3;height:44px;background:var(--surface);border-bottom:1px solid var(--line)}
+.header-inner{max-width:var(--max-w);height:100%;margin:0 auto;display:flex;align-items:center;gap:10px;padding:0 16px}
+main{max-width:var(--max-w);margin:0 auto;background:#fff;min-height:calc(100dvh - 44px);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+@media(max-width:1280px){main{border-left:0;border-right:0}}
 header strong{font-size:15px;letter-spacing:-.01em;white-space:nowrap}
 select,button,a{font:inherit;color:inherit}
 select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;background:#fff;max-width:260px}
@@ -33,12 +36,15 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 .cell-graph svg{display:block;flex:none}
 .cell-desc{display:flex;align-items:center;gap:5px;min-width:0;padding:0 8px;height:100%;overflow:hidden}
 .refs{display:inline-flex;align-items:center;gap:4px;flex:none;max-width:55%;overflow:hidden}
-.ref{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:4px;font-size:11.5px;font-weight:600;line-height:1;white-space:nowrap;border:1px solid transparent}
+.ref{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:4px;font-size:11.5px;font-weight:400;line-height:1;white-space:nowrap;border:1px solid transparent}
 .ref svg{width:11px;height:11px;flex:none}
-.ref-head{background:#dff0eb;color:#114b41;border-color:#9ecfc2}
+.ref-head{background:#dff0eb;color:#114b41;border-color:#9ecfc2;font-weight:700}
 .ref-branch{background:#e0f2fe;color:#0369a1;border-color:#bae6fd}
 .ref-remote{background:#f1f5f9;color:#475569;border-color:#cbd5e1}
 .ref-tag{background:#fef3c7;color:#92400e;border-color:#fde68a}
+.ref-remotes{margin-left:2px;padding-left:5px;border-left:1px solid currentColor;font-weight:400;font-style:italic;opacity:.82}
+.ref-head .ref-remotes{border-left-color:rgba(17,75,65,.3)}
+.ref-branch .ref-remotes{border-left-color:rgba(3,105,161,.3)}
 .subject{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:var(--ink)}
 .row.merge .subject{color:#7a868d}
 .row.working .subject{font-weight:600}
@@ -86,14 +92,14 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 @media(max-width:860px){.details-body{grid-template-columns:minmax(0,1fr) 32px}.details-meta{border-right:0;border-bottom:1px solid var(--line)}.details-files{grid-column:1}}
 @media(max-width:720px){:root{--cols:var(--graph-col) minmax(0,1fr) 76px}.grid-header>span:nth-child(3),.grid-header>span:nth-child(4),.cell-date,.cell-author{display:none}}
 </style></head><body>
-<header>
+<header><div class="header-inner">
 <strong>nigit graph</strong>
 <select id="projects" aria-label="Project"></select>
 <span class="header-spacer"></span>
 <span id="selection-hint">Click a commit for details · Hold Ctrl + click 2 nodes to compare</span>
 <button id="clear-selection" type="button" hidden>Clear</button>
 <a id="compare" hidden target="_blank" rel="noopener">Open Diff in New Tab</a>
-</header>
+</div></header>
 <main>
 <div class="grid-header" aria-hidden="true"><span>Graph</span><span>Description</span><span>Date</span><span>Author</span><span>Commit</span></div>
 <ul id="history" aria-label="Commit graph"></ul>
@@ -200,26 +206,88 @@ function tagIcon() {
 
 function renderRefs(refsText) {
     if (!refsText) return null;
+    const tokens = refsText.split(', ').filter(Boolean);
+    if (tokens.length === 0) return null;
+
+    // parse refs into local branches, remotes, tags, and detached HEAD
+    const items = [];
+    const localByName = new Map();
+    const slashTokens = [];
+    for (const raw of tokens) {
+        if (raw.startsWith('HEAD -> ')) {
+            const item = { kind: 'branch', name: raw.slice(8), isHead: true, remotes: [] };
+            items.push(item);
+            localByName.set(item.name, item);
+        } else if (raw === 'HEAD') {
+            items.push({ kind: 'head', name: 'HEAD' });
+        } else if (raw.startsWith('tag: ')) {
+            items.push({ kind: 'tag', name: raw.slice(5) });
+        } else if (raw.includes('/')) {
+            const item = { kind: 'remote', name: raw, consumed: false };
+            items.push(item);
+            slashTokens.push(item);
+        } else {
+            const item = { kind: 'branch', name: raw, isHead: false, remotes: [] };
+            items.push(item);
+            localByName.set(raw, item);
+        }
+    }
+
+    // promote slash-containing local branches when a matching remote/branch exists
+    for (const candidate of slashTokens) {
+        const suffix = '/' + candidate.name;
+        const hasRemoteMatch = slashTokens.some(other => {
+            if (other === candidate || !other.name.endsWith(suffix)) return false;
+            const prefix = other.name.slice(0, other.name.length - suffix.length);
+            return prefix.length > 0 && !prefix.includes('/');
+        });
+        if (hasRemoteMatch) {
+            candidate.kind = 'branch';
+            candidate.isHead = false;
+            candidate.remotes = [];
+            localByName.set(candidate.name, candidate);
+        }
+    }
+
+    // combine matching remote refs into their local branch pill
+    for (const remoteItem of slashTokens) {
+        if (remoteItem.kind !== 'remote') continue;
+        const slashIdx = remoteItem.name.indexOf('/');
+        if (slashIdx <= 0) continue;
+        const remote = remoteItem.name.slice(0, slashIdx);
+        const branchName = remoteItem.name.slice(slashIdx + 1);
+        const local = localByName.get(branchName);
+        if (local) {
+            local.remotes.push(remote);
+            remoteItem.consumed = true;
+        }
+    }
+
+    // render pills
     const wrap = document.createElement('span');
     wrap.className = 'refs';
-    for (const raw of refsText.split(', ')) {
-        if (!raw) continue;
+    for (const item of items) {
+        if (item.kind === 'remote' && item.consumed) continue;
         const pill = document.createElement('span');
-        if (raw.startsWith('HEAD -> ')) {
-            pill.className = 'ref ref-head';
-            pill.append(branchIcon(), document.createTextNode(raw.slice(8)));
-        } else if (raw === 'HEAD') {
+        if (item.kind === 'branch') {
+            pill.className = item.isHead ? 'ref ref-head' : 'ref ref-branch';
+            pill.append(branchIcon(), document.createTextNode(item.name));
+            if (item.remotes.length > 0) {
+                const remotes = document.createElement('span');
+                remotes.className = 'ref-remotes';
+                remotes.textContent = item.remotes.join(', ');
+                pill.append(remotes);
+                pill.title = item.name + ' (' + item.remotes.map(r => r + '/' + item.name).join(', ') + ')';
+            }
+        } else if (item.kind === 'head') {
             pill.className = 'ref ref-head';
             pill.textContent = 'HEAD';
-        } else if (raw.startsWith('tag: ')) {
+        } else if (item.kind === 'tag') {
             pill.className = 'ref ref-tag';
-            pill.append(tagIcon(), document.createTextNode(raw.slice(5)));
-        } else if (raw.includes('/')) {
-            pill.className = 'ref ref-remote';
-            pill.textContent = raw;
+            pill.append(tagIcon(), document.createTextNode(item.name));
         } else {
-            pill.className = 'ref ref-branch';
-            pill.append(branchIcon(), document.createTextNode(raw));
+            pill.className = 'ref ref-remote';
+            pill.textContent = item.name;
         }
         wrap.append(pill);
     }
