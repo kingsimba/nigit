@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'child_process';
 import { basename, relative, resolve, sep } from 'path';
-import { closeSync, constants, fstatSync, ftruncateSync, openSync, readSync, realpathSync, writeSync } from 'fs';
+import { closeSync, constants, existsSync, fstatSync, ftruncateSync, openSync, readSync, realpathSync, unlinkSync, writeSync } from 'fs';
 import { createHash } from 'crypto';
 import { GitForAll, WorkspaceNotFoundError } from './git_forall';
 
@@ -105,6 +105,34 @@ export class GitDiff {
         if (status === 'D') return { baseline, text: '' };
         if (staged) return { baseline, text: read(`:${file.path}`) };
         return { baseline, ...this.edit(id) };
+    }
+
+    revert(id: number): void {
+        const file = this.files[id];
+        const cwd = this.directories[id];
+        const root = realpathSync(cwd);
+        const path = resolve(root, file.path);
+        const local = relative(root, path);
+        if (!local || local === '..' || local.startsWith('..' + sep)) {
+            throw new Error('Only regular worktree files can be reverted');
+        }
+        const isNew = file.status === '??' || file.status[0] === 'A';
+        const isDeleted = !isNew && (file.status[0] === 'D' || file.status[1] === 'D');
+        const isModified = !isNew && !isDeleted && (file.status[0] === 'M' || file.status[1] === 'M');
+        if (!isNew && !isDeleted && !isModified) {
+            throw new Error('Only new, modified, or deleted files can be reverted');
+        }
+        if (isNew) {
+            if (file.status[0] === 'A') {
+                execFileSync('git', ['rm', '-f', '--cached', '--ignore-unmatch', '--', file.path], { cwd });
+            }
+            if (existsSync(path)) unlinkSync(path);
+            return;
+        }
+        const args = file.status[0] !== ' '
+            ? ['restore', '--source=HEAD', '--staged', '--worktree', '--', file.path]
+            : ['restore', '--worktree', '--', file.path];
+        execFileSync('git', args, { cwd });
     }
 
     patch(id: number, staged: boolean, full = false): string {

@@ -76,6 +76,18 @@ class DiffServer {
                     return send(409, 'text/plain; charset=utf-8', error.message);
                 }
             }
+            const revert = request.url?.startsWith(root) && /^revert\/(\d+)\/(\d+)$/.exec(request.url.slice(root.length));
+            if (revert && diff?.files[Number(revert[2])]) {
+                if (request.method !== 'POST') return send(405, 'text/plain', 'Method not allowed');
+                if (request.headers.origin !== `http://127.0.0.1:${port}`) return send(403, 'text/plain', 'Forbidden');
+                if (Number(revert[1]) !== revision) return send(409, 'text/plain', 'Refresh the page before reverting.');
+                try {
+                    diff.revert(Number(revert[2]));
+                    return send(204, 'text/plain', '');
+                } catch (error) {
+                    return send(409, 'text/plain; charset=utf-8', error.message);
+                }
+            }
             if (request.method !== 'GET') return send(405, 'text/plain', 'Method not allowed');
             const asset = request.url?.startsWith(`${root}vs/`) && /^((?:[\w-]+\/)*[\w.-]+\.(js|css|ttf))$/.exec(request.url.slice(root.length + 3));
             if (asset) {

@@ -3,26 +3,36 @@ export function diffPage(nonce: string): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>nigit diff</title><link rel="stylesheet" href="style.css">
 <style nonce="${nonce}">
-:root{color-scheme:light;--line:#dde2e5;--ink:#20282d;--muted:#53626b;--accent:#17685a}
-*{box-sizing:border-box}body{margin:0;color:var(--ink);font:14px 'Segoe UI',sans-serif;background:#fff}
-header{height:48px;display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid var(--line);background:#f7f9fa}
-header strong{font-size:16px}#count,.message{color:var(--muted)}
-main{display:grid;grid-template-columns:clamp(160px,var(--sidebar-width,25%),60%) 5px minmax(0,1fr);height:calc(100dvh - 48px)}
-#sidebar-divider{cursor:col-resize;touch-action:none;background:var(--line)}
+:root{color-scheme:light;--line:#dde2e5;--ink:#20282d;--muted:#5c6b73;--accent:#17685a;--surface:#f6f8fa}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font:14px 'Segoe UI',system-ui,-apple-system,sans-serif;background:#fff}
+header{height:44px;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+header strong{font-size:15px;letter-spacing:-.01em}#count,.message{color:var(--muted)}#count{font-size:12.5px}
+main{display:grid;grid-template-columns:clamp(180px,var(--sidebar-width,24%),60%) 5px minmax(0,1fr);height:calc(100dvh - 44px)}
+#sidebar-divider{cursor:col-resize;touch-action:none;background:linear-gradient(to right,transparent 2px,var(--line) 2px,var(--line) 3px,transparent 3px);margin-left:-2px;margin-right:-2px;z-index:1}
 #sidebar-divider:hover,#sidebar-divider:focus-visible,#sidebar-divider.dragging{background:var(--accent)}
 #sidebar-divider.dragging{user-select:none}
-nav{overflow:auto;border-right:1px solid var(--line);background:#f7f9fa;padding:10px 8px}
-nav details + details{margin-top:10px}
-nav summary{cursor:pointer;padding:7px;color:#17483f;background:#d8eae5;border-bottom:1px solid #accfc4;font-weight:700;overflow-wrap:anywhere}
-.directory-label{margin-top:6px;padding:4px 7px;color:var(--muted);background:#edf1f3;font:600 12px monospace;overflow-wrap:anywhere}
-button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:4px}
-nav button{display:flex;text-align:left;align-items:baseline;gap:8px;width:100%;padding:5px 6px;overflow-wrap:anywhere}
-button:hover{background:#e9eef0}button[aria-pressed=true]{background:#e1f1ec;color:var(--accent);border-color:#b8dcd0}
-nav button[aria-current=true]{background:#edf3f1;box-shadow:inset 2px 0 #9ebfb5}
-.badge{margin-left:auto;color:var(--muted);white-space:pre;font:12px monospace}.filename{min-width:0}
-.badge .added,nav button:has(.badge .added) .filename{color:#216c42}
-.badge .deleted,nav button:has(.badge .deleted) .filename{color:#a52d37}
-article{min-width:0;display:flex;flex-direction:column;overflow:hidden}.toolbar{padding:8px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+nav{overflow:auto;background:var(--surface);padding:6px 4px}
+nav details + details{margin-top:8px}
+nav summary{cursor:pointer;padding:4px 6px;border-radius:6px;color:var(--ink);background:#eaeff2;font-size:13px;font-weight:600;overflow-wrap:anywhere;user-select:none}
+nav summary:hover{background:#e2e8ec}
+.directory-label{margin:6px 0 2px;padding:2px 6px;color:var(--muted);font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:6px}
+.file-row{display:flex;align-items:center;gap:6px;margin-top:1px;padding-right:6px;border-radius:6px;cursor:pointer}
+.file-row:hover{background:#eaeff2}
+.file-row:has(.file-item[aria-current=true]){background:#dff0eb}
+nav button.file-item{display:flex;text-align:left;align-items:center;flex:1;min-width:0;padding:4px 0 4px 10px;font-size:13px;line-height:1.4;border:0;background:transparent;overflow-wrap:anywhere}
+button:hover{background:#eaeff2}button[aria-pressed=true]{background:#e1f1ec;color:var(--accent);border-color:#b8dcd0}
+nav button.file-item:hover{background:transparent}
+nav button.file-item[aria-current=true]{background:transparent;color:#114b41;font-weight:600}
+nav .file-revert{display:none;flex-shrink:0;height:20px;padding:0 6px;font-size:11px;line-height:1;font-weight:500;border:1px solid #d0d7de;border-radius:4px;background:#fff;color:#cf222e}
+.file-row:hover .file-revert,.file-row:focus-within .file-revert{display:inline-flex;align-items:center}
+nav .file-revert:hover:not(:disabled){background:#ffebe9;border-color:#cf222e}
+nav .file-revert:disabled{opacity:.5;cursor:default}
+.badge{flex-shrink:0;display:inline-flex;align-items:center;gap:2px;color:var(--muted);white-space:pre;font:600 11.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.filename{min-width:0}
+.badge .added,.file-row:has(.badge .added) .filename{color:#1a7f37}
+.badge .modified{color:#9a6700}
+.badge .deleted,.file-row:has(.badge .deleted) .filename{color:#cf222e}
+article{min-width:0;display:flex;flex-direction:column;overflow:hidden}.toolbar{padding:8px 16px;min-height:44px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;background:#fff}
 h1{font-size:14px;font-weight:600;margin:0;overflow-wrap:anywhere;min-width:0}
 #modes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .view-label{display:inline-flex;align-items:center;height:26px;font-size:12px;font-weight:600;color:var(--muted);background:#f1f4f6;border:1px solid var(--line);border-radius:999px;padding:0 10px}
@@ -94,7 +104,7 @@ divider.addEventListener('keydown', event => {
 const modes = document.getElementById('modes');
 const patch = document.getElementById('patch');
 let activeButton, requestVersion = 0;
-let editor, originalText, saving = false;
+let editor, originalText, saving = false, editActionsUpdater;
 let diffEditor, models = [], monacoReady;
 const dirty = () => editor && editor.getValue() !== originalText;
 function loadMonaco() {
@@ -118,6 +128,7 @@ function disposeDiffEditor() {
     for (const model of models) model.dispose();
     models = [];
     editor = undefined;
+    editActionsUpdater = undefined;
 }
 window.addEventListener('beforeunload', event => {
     if (!dirty()) return;
@@ -172,6 +183,7 @@ function message(parent, text) {
 async function select(file, button, revision) {
     if (saving || (dirty() && !confirm('Discard unsaved changes?'))) return;
     editor = undefined;
+    editActionsUpdater = undefined;
     if (activeButton) activeButton.removeAttribute('aria-current');
     activeButton = button;
     button.setAttribute('aria-current', 'true');
@@ -186,21 +198,17 @@ async function select(file, button, revision) {
     const fullButton = document.createElement('button');
     fullButton.className = 'toggle';
     fullButton.textContent = 'Full diff';
-    const editButton = document.createElement('button');
-    editButton.textContent = 'Edit';
     const editUrl = 'edit/' + revision + '/' + file.id;
-    const render = async (view, editing = false) => {
+    const render = async view => {
             if (saving || (dirty() && !confirm('Discard unsaved changes?'))) return;
             const reusable = diffEditor && activeButton === button && view === currentView && renderedSource;
             if (!reusable) disposeDiffEditor();
             currentView = view;
-            if (editing) full = true;
             const version = ++requestVersion;
             for (const [key, mode] of tabs) mode.setAttribute('aria-pressed', String(key === view));
             fullButton.setAttribute('aria-pressed', String(full));
-            fullButton.disabled = editing;
-            editButton.hidden = editing || view !== 'working' || file.status[1] === 'D';
             modes.querySelectorAll('.edit-action').forEach(action => action.remove());
+            editActionsUpdater = undefined;
             paneResizeObserver.disconnect();
             if (!reusable) {
                 patch.replaceChildren();
@@ -213,7 +221,7 @@ async function select(file, button, revision) {
                 if (response && !response.ok) throw new Error(await response.text());
                 const result = response && await response.json();
                 source = source || (result && result.source);
-                if (editing && !source?.version) throw new Error('This file cannot be edited.');
+                const editing = view === 'working' && file.status[1] !== 'D' && Boolean(source?.version);
                 const engine = source && await loadMonaco();
                 if (version !== requestVersion) return;
                 if (source && !reusable) {
@@ -233,6 +241,7 @@ async function select(file, button, revision) {
                         engine.editor.createModel(source.text, undefined, engine.Uri.from({ scheme: 'nigit', authority: 'working', path })),
                     ];
                     diffEditor.setModel({ original: models[0], modified: models[1] });
+                    diffEditor.getModifiedEditor().onDidChangeModelContent(() => editActionsUpdater?.());
                     renderedSource = source;
                 }
                 if (source) {
@@ -243,17 +252,31 @@ async function select(file, button, revision) {
                 }
                 if (editing) {
                     const save = document.createElement('button');
-                    const cancel = document.createElement('button');
+                    const revert = document.createElement('button');
                     const status = document.createElement('span');
                     status.setAttribute('role', 'status');
-                    for (const action of [save, cancel, status]) action.className = 'edit-action';
+                    for (const action of [save, revert, status]) action.className = 'edit-action';
                     save.classList.add('primary');
                     save.textContent = 'Save';
-                    cancel.textContent = 'Cancel';
-                    cancel.onclick = () => render(view);
+                    revert.textContent = 'Revert Edit';
+                    const updateEditActions = () => {
+                        const changed = Boolean(dirty());
+                        save.disabled = saving || !changed;
+                        revert.disabled = saving || !changed;
+                    };
+                    editActionsUpdater = updateEditActions;
+                    updateEditActions();
+                    revert.onclick = () => {
+                        if (!dirty() || saving || !confirm('Discard unsaved changes?')) return;
+                        editor.setValue(originalText);
+                        status.textContent = '';
+                        updateEditActions();
+                        editor.focus();
+                    };
                     save.onclick = async () => {
                         if (!dirty() || saving) return;
-                        saving = save.disabled = cancel.disabled = true;
+                        saving = true;
+                        updateEditActions();
                         diffEditor.updateOptions({ readOnly: true });
                         status.textContent = '';
                         try {
@@ -267,11 +290,12 @@ async function select(file, button, revision) {
                         } catch (error) {
                             status.textContent = error.message;
                         } finally {
-                            saving = save.disabled = cancel.disabled = false;
+                            saving = false;
+                            updateEditActions();
                             diffEditor.updateOptions({ readOnly: false });
                         }
                     };
-                    modes.append(save, cancel, status);
+                    modes.append(save, revert, status);
                     editor.focus();
                 } else if (!source && result.markup) {
                     patch.innerHTML = result.markup;
@@ -283,8 +307,6 @@ async function select(file, button, revision) {
                 patch.scrollTop = 0;
             } catch (error) {
                 if (version !== requestVersion) return;
-                fullButton.disabled = false;
-                editButton.hidden = view !== 'working' || file.status[1] === 'D';
                 patch.replaceChildren();
                 message(patch, error.message);
             }
@@ -309,9 +331,16 @@ async function select(file, button, revision) {
     const separator = document.createElement('span');
     separator.className = 'mode-sep';
     separator.setAttribute('aria-hidden', 'true');
-    fullButton.onclick = () => { full = !full; render(currentView); };
-    editButton.onclick = () => render('working', true);
-    modes.append(separator, fullButton, editButton);
+    fullButton.onclick = () => {
+        full = !full;
+        fullButton.setAttribute('aria-pressed', String(full));
+        if (diffEditor) {
+            diffEditor.updateOptions({ hideUnchangedRegions: { enabled: !full } });
+        } else {
+            render(currentView);
+        }
+    };
+    modes.append(separator, fullButton);
     render(views[0][0]);
 }
 
@@ -327,7 +356,10 @@ async function load() {
         const separator = file.path.lastIndexOf('/') + 1;
         const directory = file.path.slice(0, separator);
         if (!directories.has(directory)) directories.set(directory, []);
+        const row = document.createElement('div');
+        row.className = 'file-row';
         const button = document.createElement('button');
+        button.className = 'file-item';
         const filename = document.createElement('span');
         filename.className = 'filename';
         filename.textContent = file.path.slice(separator);
@@ -340,15 +372,59 @@ async function load() {
             badge.append(marker);
         } else {
             for (const status of file.status) {
+                if (status === ' ') continue;
                 const marker = document.createElement('span');
-                marker.className = status === 'D' ? 'deleted' : status === 'A' ? 'added' : '';
+                marker.className = status === 'D' ? 'deleted' : status === 'A' ? 'added' : status === 'M' ? 'modified' : '';
                 marker.textContent = status === 'A' ? 'New' : status;
                 badge.append(marker);
             }
         }
-        button.append(filename, badge);
+        button.append(filename);
         button.onclick = () => select(file, button, result.revision);
-        directories.get(directory).push(button);
+        row.append(button);
+        const isNew = file.status === '??' || file.status[0] === 'A';
+        const isDeleted = !isNew && (file.status[0] === 'D' || file.status[1] === 'D');
+        const isModified = !isNew && !isDeleted && (file.status[0] === 'M' || file.status[1] === 'M');
+        let revertButton;
+        if (isNew || isDeleted || isModified) {
+            revertButton = document.createElement('button');
+            revertButton.className = 'file-revert';
+            revertButton.type = 'button';
+            revertButton.textContent = 'Revert';
+            const actionLabel = isNew ? 'Delete new file' : isDeleted ? 'Restore deleted file' : 'Revert changes';
+            revertButton.title = actionLabel;
+            revertButton.setAttribute('aria-label', actionLabel + ' ' + file.path);
+            revertButton.onclick = async event => {
+                event.stopPropagation();
+                if (saving) return;
+                if (activeButton !== button && dirty() && !confirm('Discard unsaved editor changes?')) return;
+                const promptText = isNew
+                    ? 'Delete new file "' + file.path + '"? This cannot be undone.'
+                    : isDeleted
+                        ? 'Restore deleted file "' + file.path + '"?'
+                        : 'Discard changes to "' + file.path + '"? This cannot be undone.';
+                if (!confirm(promptText)) return;
+                revertButton.disabled = true;
+                try {
+                    const reverted = await fetch('revert/' + result.revision + '/' + file.id, { method: 'POST' });
+                    if (!reverted.ok) throw new Error(await reverted.text());
+                    editor = undefined;
+                    originalText = undefined;
+                    location.reload();
+                } catch (error) {
+                    alert(error.message);
+                    revertButton.disabled = false;
+                }
+            };
+            row.append(revertButton);
+        }
+        row.append(badge);
+        row.onclick = event => {
+            if (!button.contains(event.target) && !(revertButton && revertButton.contains(event.target))) {
+                button.click();
+            }
+        };
+        directories.get(directory).push(row);
     }
     for (const [project, directories] of projects) {
         const group = document.createElement('details');
@@ -368,7 +444,7 @@ async function load() {
         files.append(group);
     }
     for (const error of result.errors) message(files, error);
-    const first = files.querySelector('button');
+    const first = files.querySelector('button.file-item');
     if (first) first.click();
     else message(patch, result.errors.length ? 'No changes could be listed for the projects shown with errors.' : 'No workspace changes.');
 }
