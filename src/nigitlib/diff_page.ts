@@ -47,8 +47,9 @@ h1{font-size:14px;font-weight:600;margin:0;overflow-wrap:anywhere;min-width:0}
 #modes>button.toggle{color:var(--muted);border-color:var(--line)}
 #modes>button.toggle[aria-pressed=true]{background:#e6f3ef;color:var(--accent);border-color:#9ecfc2;font-weight:600}
 #modes>button.toggle[aria-pressed=true]:not(:disabled):hover{background:#daede7;border-color:#88c2b3}
-#modes>button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
-#modes>button.primary:not(:disabled):hover{background:#125449;border-color:#125449}
+#modes>button.primary{background:var(--accent);color:#fff;border-color:transparent;background-clip:padding-box;font-weight:600}
+#modes>button.primary:not(:disabled):hover{background:#125449}
+#modes>button.primary:disabled{background:#fff;color:var(--ink);border-color:#cfd6da;font-weight:500}
 #modes [role=status]{font-size:12px;color:#a52d37}
 #patch{overflow:auto;min-height:0;flex:1}
 .message{padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}.d2h-wrapper,.d2h-file-wrapper{margin:0;border:0}.d2h-file-header{display:none}.d2h-code-side-line{font-size:13px}
