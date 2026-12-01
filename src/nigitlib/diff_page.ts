@@ -93,6 +93,14 @@ divider.addEventListener('pointerdown', event => {
     }, { once: true });
     event.preventDefault();
 });
+document.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+    const save = document.querySelector('button[data-save-edit]');
+    if (!save) return;
+    event.preventDefault();
+    if (!event.repeat) save.click();
+}, true);
+
 divider.addEventListener('keydown', event => {
     const width = files.getBoundingClientRect().width;
     if (event.key === 'ArrowLeft') setSidebarWidth(width - 20);
@@ -131,8 +139,16 @@ function disposeDiffEditor() {
     editor = undefined;
     editActionsUpdater = undefined;
 }
+let discardApproved = false;
+window.addEventListener('nigit:request-close', event => {
+    if (saving || (dirty() && !confirm('Discard unsaved changes?'))) {
+        event.preventDefault();
+        return;
+    }
+    discardApproved = true;
+});
 window.addEventListener('beforeunload', event => {
-    if (!dirty()) return;
+    if (discardApproved || !dirty()) return;
     event.preventDefault();
     event.returnValue = '';
 });
@@ -258,6 +274,7 @@ async function select(file, button, revision) {
                     status.setAttribute('role', 'status');
                     for (const action of [save, revert, status]) action.className = 'edit-action';
                     save.classList.add('primary');
+                    save.dataset.saveEdit = '';
                     save.textContent = 'Save';
                     revert.textContent = 'Revert Edit';
                     const updateEditActions = () => {

@@ -15,6 +15,10 @@ const runGit = promisify(execFile);
 export async function graphBranchAction(cwd: string, input: Record<string, unknown>): Promise<void> {
     const git = async (...args: string[]) => (await runGit('git', args, { cwd })).stdout.trim();
     const { action, branch, remote, force, expected } = input;
+    if (action === 'fetch') {
+        await git('fetch');
+        return;
+    }
     if (typeof branch !== 'string' || !branch || branch.startsWith('-') || branch === 'HEAD') throw new Error('Invalid branch name.');
     const localRef = 'refs/heads/' + branch;
     await git('check-ref-format', localRef);

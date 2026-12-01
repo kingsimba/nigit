@@ -1,7 +1,9 @@
 # Changelog
 
-## 1.10.1
+## 1.10.2
 
+- 2026-12-01 nigit: Fetch remote updates from the commit graph toolbar
+- 2026-12-01 nigit: Save diff edits with Ctrl+S and confirm before closing with unsaved changes
 - 2026-12-01 nigit: Open graph diffs in a modal and show commits in time order with corrected branch connections
 - 2026-12-01 nigit: Show when the working copy is clean in the commit graph
 - 2026-12-01 nigit: Support switching, tracking, pushing, and deleting branches from the commit graph

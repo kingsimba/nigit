@@ -15,9 +15,10 @@ select,button,a{font:inherit;color:inherit}
 select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;background:#fff;max-width:260px}
 .header-spacer{flex:1}
 #selection-hint{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#clear-selection{display:inline-flex;align-items:center;height:28px;padding:0 10px;font-size:12.5px;font-weight:500;border:1px solid #cfd6da;border-radius:6px;background:#fff;cursor:pointer}
-#clear-selection:hover{background:#eef2f4}
-#clear-selection[hidden]{display:none}
+.header-button{display:inline-flex;align-items:center;height:28px;padding:0 10px;font-size:12.5px;font-weight:500;border:1px solid #cfd6da;border-radius:6px;background:#fff;cursor:pointer}
+.header-button:hover:not(:disabled){background:#eef2f4}
+.header-button:disabled{opacity:.6;cursor:default}
+.header-button[hidden]{display:none}
 #compare{display:inline-flex;align-items:center;height:28px;padding:0 12px;font-size:12.5px;font-weight:600;text-decoration:none;border-radius:6px;background:var(--accent);color:#fff;white-space:nowrap}
 #compare:hover{background:#125449}
 #compare[hidden]{display:none}
@@ -108,9 +109,10 @@ select{height:28px;padding:0 8px;border:1px solid #cfd6da;border-radius:6px;back
 <header><div class="header-inner">
 <strong>nigit graph</strong>
 <select id="projects" aria-label="Project"></select>
+<button id="fetch-project" class="header-button" type="button" disabled>Fetch</button>
 <span class="header-spacer"></span>
 <span id="selection-hint">Click a commit for details · Hold Ctrl + click 2 nodes to compare</span>
-<button id="clear-selection" type="button" hidden>Clear</button>
+<button id="clear-selection" class="header-button" type="button" hidden>Clear</button>
 <a id="compare" hidden>Open Diff</a>
 </div></header>
 <main>
@@ -133,6 +135,7 @@ const status = document.getElementById('status');
 const more = document.getElementById('more');
 const compare = document.getElementById('compare');
 const clearBtn = document.getElementById('clear-selection');
+const fetchProject = document.getElementById('fetch-project');
 const selectionHint = document.getElementById('selection-hint');
 const context = document.getElementById('context');
 const contextLink = context.querySelector('a');
@@ -140,6 +143,14 @@ const branchMenu = document.getElementById('branch-menu');
 const branchDialog = document.getElementById('branch-dialog');
 const diffDialog = document.getElementById('diff-dialog');
 const diffFrame = diffDialog.querySelector('iframe');
+function requestDiffClose(event) {
+    event.preventDefault();
+    if (diffFrame.contentWindow?.dispatchEvent(new Event('nigit:request-close', { cancelable: true })) !== false) {
+        diffDialog.close();
+    }
+}
+diffDialog.querySelector('form').addEventListener('submit', requestDiffClose);
+diffDialog.addEventListener('cancel', requestDiffClose);
 diffDialog.addEventListener('close', () => diffFrame.removeAttribute('src'));
 let branchRefs = {};
 let branchRemotes = [];
@@ -358,6 +369,7 @@ async function branchOperation(work) {
     branchBusy = true;
     const project = projects.value;
     projects.disabled = true;
+    fetchProject.disabled = true;
     const send = async (action, branch, remote, force) => {
         const expected = branchRefs['refs/remotes/' + remote + '/' + branch] || '';
         const response = await fetch('branch/' + project, {
@@ -374,6 +386,7 @@ async function branchOperation(work) {
         await branchPrompt(error.message, []);
     } finally {
         projects.disabled = false;
+        fetchProject.disabled = false;
         branchBusy = false;
     }
 }
@@ -979,6 +992,15 @@ projects.onchange = () => {
     load();
 };
 clearBtn.onclick = () => { selected.length = 0; collapseDetails(); refreshSelection(); };
+fetchProject.onclick = () => branchOperation(async send => {
+    fetchProject.textContent = 'Fetching...';
+    try {
+        await send('fetch');
+        return true;
+    } finally {
+        fetchProject.textContent = 'Fetch';
+    }
+});
 more.onclick = () => { limit = Math.min(5000, limit + 200); load(); };
 compare.onclick = event => { prepareLink(compare); openDiff(event); };
 contextLink.onclick = event => { context.hidden = true; prepareLink(contextLink); openDiff(event); };
@@ -989,7 +1011,10 @@ fetch('projects').then(response => {
     return response.json();
 }).then(names => {
     for (const [index, name] of names.entries()) projects.add(new Option(name, index));
-    if (names.length) projects.onchange();
+    if (names.length) {
+        fetchProject.disabled = false;
+        projects.onchange();
+    }
     else status.textContent = 'No Git projects found.';
 }).catch(error => { status.textContent = error.message; });
 </script></body></html>`;
