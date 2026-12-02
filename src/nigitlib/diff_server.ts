@@ -135,7 +135,10 @@ class DiffServer {
                         const hasHead = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd }).status === 0;
                         const head = hasHead ? execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim() : '';
                         const log = execFileSync('git', [
-                            'log', '--all', '--date-order', '--no-color', '--decorate=full',
+                            'log', '--branches', '--remotes', '--tags', '--glob=refs/stas[h]', '--glob=refs/stash/*',
+                            '--date-order', '--no-color', '--decorate=full',
+                            '--decorate-refs=HEAD', '--decorate-refs=refs/heads/*', '--decorate-refs=refs/remotes/*',
+                            '--decorate-refs=refs/tags/*', '--decorate-refs=refs/stash', '--decorate-refs=refs/stash/*',
                             '--format=%H%x00%P%x00%D%x00%ct%x00%an%x00%s',
                             ...(hasHead ? ['HEAD'] : []), '--',
                         ], { cwd, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 });
