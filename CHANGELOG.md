@@ -2,6 +2,7 @@
 
 ## 1.10.2
 
+- 2026-12-02 nigit: Update dependencies to address security vulnerabilities
 - 2026-12-02 nigit: Hide extra Git references from the commit graph
 - 2026-12-01 nigit: Fetch remote updates from the commit graph toolbar
 - 2026-12-01 nigit: Save diff edits with Ctrl+S and confirm before closing with unsaved changes
