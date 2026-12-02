@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 1.10.3
 
 - 2026-12-02 nigit: Fix text selection highlighting on added lines in the graph diff
 - 2026-12-02 nigit: Update dependencies to address security vulnerabilities
