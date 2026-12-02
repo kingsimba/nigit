@@ -57,6 +57,7 @@ h1{font-size:14px;font-weight:600;margin:0;overflow-wrap:anywhere;min-width:0}
 .editor-layout{height:100%;min-height:120px}
 .d2h-light-color-scheme{--d2h-ins-bg-color:#eaf7ee;--d2h-ins-border-color:#cdebd6;--d2h-ins-highlight-bg-color:#bfe6cb;--d2h-ins-label-bg-color:#dcf2e3}
 .d2h-ins:not(.d2h-change) .d2h-code-line-ctn{display:inline;background-color:var(--d2h-ins-highlight-bg-color)}
+.d2h-code-line-ctn::selection,.d2h-code-line-ctn *::selection{background-color:#9bc7ff;color:#142c49}
 #modes button:disabled{opacity:.5;cursor:default}
 @media(max-width:650px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(90px,28%) minmax(0,1fr)}#sidebar-divider{display:none}nav{border-right:0;border-bottom:1px solid var(--line)}.d2h-file-side-diff{min-width:50%}}
 </style></head><body>

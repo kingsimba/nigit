@@ -1,9 +1,13 @@
 # Changelog
 
-## 1.10.2
+## Next
 
+- 2026-12-02 nigit: Fix text selection highlighting on added lines in the graph diff
 - 2026-12-02 nigit: Update dependencies to address security vulnerabilities
 - 2026-12-02 nigit: Hide extra Git references from the commit graph
+
+## 1.10.2
+
 - 2026-12-01 nigit: Fetch remote updates from the commit graph toolbar
 - 2026-12-01 nigit: Save diff edits with Ctrl+S and confirm before closing with unsaved changes
 - 2026-12-01 nigit: Open graph diffs in a modal and show commits in time order with corrected branch connections
